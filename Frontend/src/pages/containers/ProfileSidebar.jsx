@@ -16,7 +16,8 @@ import {
   HelpCircle, 
   Gavel, 
   Tags,
-  ChevronRight
+  ChevronRight,
+  ShieldCheck
 } from 'lucide-react';
 import { getProfileSidebarClasses } from '@/styles/containers/profileSidebarStyles';
 
@@ -67,6 +68,7 @@ export const ProfileSidebar = ({ isProfileSidebarOpen, setIsProfileSidebarOpen }
 
   const wishlistCount = wishlist?.length || 0;
   const cartCount = myOrders?.filter(o => o.status === 'pending_payment')?.length || 0;
+  const isAdmin = user?.role === 'admin';
 
   if (typeof document === 'undefined') return null;
 
@@ -101,6 +103,11 @@ export const ProfileSidebar = ({ isProfileSidebarOpen, setIsProfileSidebarOpen }
                 {email}
               </p>
             )}
+            {isAdmin && (
+              <span className="inline-block mt-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-400 border border-purple-500/30">
+                Administrator
+              </span>
+            )}
           </div>
         </div>
 
@@ -115,85 +122,106 @@ export const ProfileSidebar = ({ isProfileSidebarOpen, setIsProfileSidebarOpen }
 
       {/* Navigation Sections */}
       <nav className={classes.navContainerClasses}>
-        {/* Section 1: Account */}
-        <div>
-          <p className={classes.sectionTitleClasses}>Account</p>
-          <div className={classes.navGroupClasses}>
-            <Link 
-              to="/profile" 
-              className={classes.getNavLinkClasses(location.pathname === '/profile')} 
-              onClick={() => setIsProfileSidebarOpen(false)}
-            >
-              <div className="flex items-center gap-2.5">
-                <CircleUserRound size={15} className="text-purple-500" />
-                <span>My Profile</span>
-              </div>
-              <ChevronRight size={13} className="opacity-40" />
-            </Link>
-          </div>
-        </div>
-
-        {/* Section 2: Marketplace Activity */}
-        <div>
-          <p className={classes.sectionTitleClasses}>Activity</p>
-          <div className={classes.navGroupClasses}>
-            <Link 
-              to="/your-auctions" 
-              className={classes.getNavLinkClasses(location.pathname === '/your-auctions')} 
-              onClick={() => setIsProfileSidebarOpen(false)}
-            >
-              <div className="flex items-center gap-2.5">
-                <Gavel size={15} className="text-amber-500" />
-                <span>Enrolled Auctions</span>
-              </div>
-              <ChevronRight size={13} className="opacity-40" />
-            </Link>
-
-            <Link 
-              to="/listed-items" 
-              className={classes.getNavLinkClasses(location.pathname === '/listed-items')} 
-              onClick={() => setIsProfileSidebarOpen(false)}
-            >
-              <div className="flex items-center gap-2.5">
-                <Tags size={15} className="text-emerald-500" />
-                <span>My Listings</span>
-              </div>
-              <ChevronRight size={13} className="opacity-40" />
-            </Link>
-
-            <Link 
-              to="/orders" 
-              className={classes.getNavLinkClasses(location.pathname === '/orders')} 
-              onClick={() => setIsProfileSidebarOpen(false)}
-            >
-              <div className="flex items-center gap-2.5">
-                <ShoppingCart size={15} className="text-blue-500" />
-                <span>Cart & Orders</span>
-              </div>
-              {cartCount > 0 ? (
-                <span className={classes.badgeClasses}>{cartCount}</span>
-              ) : (
+        {isAdmin ? (
+          <div>
+            <p className={classes.sectionTitleClasses}>Administration</p>
+            <div className={classes.navGroupClasses}>
+              <Link 
+                to="/admin" 
+                className={classes.getNavLinkClasses(location.pathname.startsWith('/admin'))} 
+                onClick={() => setIsProfileSidebarOpen(false)}
+              >
+                <div className="flex items-center gap-2.5">
+                  <ShieldCheck size={15} className="text-cyan-400" />
+                  <span>Admin Console</span>
+                </div>
                 <ChevronRight size={13} className="opacity-40" />
-              )}
-            </Link>
-
-            <Link 
-              to="/wishlist" 
-              className={classes.getNavLinkClasses(location.pathname === '/wishlist')} 
-              onClick={() => setIsProfileSidebarOpen(false)}
-            >
-              <div className="flex items-center gap-2.5">
-                <Heart size={15} className="text-rose-500" />
-                <span>Wishlist</span>
-              </div>
-              {wishlistCount > 0 ? (
-                <span className={classes.badgeClasses}>{wishlistCount}</span>
-              ) : (
-                <ChevronRight size={13} className="opacity-40" />
-              )}
-            </Link>
+              </Link>
+            </div>
           </div>
-        </div>
+        ) : (
+          <>
+            {/* Section 1: Account */}
+            <div>
+              <p className={classes.sectionTitleClasses}>Account</p>
+              <div className={classes.navGroupClasses}>
+                <Link 
+                  to="/profile" 
+                  className={classes.getNavLinkClasses(location.pathname === '/profile')} 
+                  onClick={() => setIsProfileSidebarOpen(false)}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <CircleUserRound size={15} className="text-purple-500" />
+                    <span>My Profile</span>
+                  </div>
+                  <ChevronRight size={13} className="opacity-40" />
+                </Link>
+              </div>
+            </div>
+
+            {/* Section 2: Marketplace Activity */}
+            <div>
+              <p className={classes.sectionTitleClasses}>Activity</p>
+              <div className={classes.navGroupClasses}>
+                <Link 
+                  to="/your-auctions" 
+                  className={classes.getNavLinkClasses(location.pathname === '/your-auctions')} 
+                  onClick={() => setIsProfileSidebarOpen(false)}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Gavel size={15} className="text-amber-500" />
+                    <span>Enrolled Auctions</span>
+                  </div>
+                  <ChevronRight size={13} className="opacity-40" />
+                </Link>
+
+                <Link 
+                  to="/listed-items" 
+                  className={classes.getNavLinkClasses(location.pathname === '/listed-items')} 
+                  onClick={() => setIsProfileSidebarOpen(false)}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Tags size={15} className="text-emerald-500" />
+                    <span>My Listings</span>
+                  </div>
+                  <ChevronRight size={13} className="opacity-40" />
+                </Link>
+
+                <Link 
+                  to="/orders" 
+                  className={classes.getNavLinkClasses(location.pathname === '/orders')} 
+                  onClick={() => setIsProfileSidebarOpen(false)}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <ShoppingCart size={15} className="text-blue-500" />
+                    <span>Cart & Orders</span>
+                  </div>
+                  {cartCount > 0 ? (
+                    <span className={classes.badgeClasses}>{cartCount}</span>
+                  ) : (
+                    <ChevronRight size={13} className="opacity-40" />
+                  )}
+                </Link>
+
+                <Link 
+                  to="/wishlist" 
+                  className={classes.getNavLinkClasses(location.pathname === '/wishlist')} 
+                  onClick={() => setIsProfileSidebarOpen(false)}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Heart size={15} className="text-rose-500" />
+                    <span>Wishlist</span>
+                  </div>
+                  {wishlistCount > 0 ? (
+                    <span className={classes.badgeClasses}>{wishlistCount}</span>
+                  ) : (
+                    <ChevronRight size={13} className="opacity-40" />
+                  )}
+                </Link>
+              </div>
+            </div>
+          </>
+        )}
 
         {/* Section 3: Preferences & Help */}
         <div>
@@ -217,17 +245,19 @@ export const ProfileSidebar = ({ isProfileSidebarOpen, setIsProfileSidebarOpen }
               </span>
             </button>
 
-            <Link 
-              to="/how-it-works" 
-              className={classes.getNavLinkClasses(location.pathname === '/how-it-works')} 
-              onClick={() => setIsProfileSidebarOpen(false)}
-            >
-              <div className="flex items-center gap-2.5">
-                <HelpCircle size={15} className="text-cyan-500" />
-                <span>How It Works</span>
-              </div>
-              <ChevronRight size={13} className="opacity-40" />
-            </Link>
+            {!isAdmin && (
+              <Link 
+                to="/how-it-works" 
+                className={classes.getNavLinkClasses(location.pathname === '/how-it-works')} 
+                onClick={() => setIsProfileSidebarOpen(false)}
+              >
+                <div className="flex items-center gap-2.5">
+                  <HelpCircle size={15} className="text-cyan-500" />
+                  <span>How It Works</span>
+                </div>
+                <ChevronRight size={13} className="opacity-40" />
+              </Link>
+            )}
           </div>
         </div>
       </nav>

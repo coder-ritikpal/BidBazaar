@@ -68,6 +68,9 @@ export const useAuthStore = create((set) => ({
     try {
       const response = await api.get('/dashboard/profile/me');
       const user = response.data.user; // Assuming response.data contains { user: ... }
+      if (response.data.token) {
+        localStorage.setItem('token', response.data.token);
+      }
       // Infer login method based on user data (e.g., presence of googleId)
       const method = user.googleId ? 'google' : 'email';
       
@@ -80,8 +83,14 @@ export const useAuthStore = create((set) => ({
           : 'Authentication successful!';
         sessionStorage.removeItem('auth_flow');
       }
-      // Token is already set from initialization, just update user and login status
-      set({ isLoggedIn: true, user: user, loginMethod: method, showGoogleLoginToast: toastMessage });
+      // Update user, refreshed token if issued, and login status
+      set((state) => ({
+        isLoggedIn: true,
+        user: user,
+        token: response.data.token || state.token,
+        loginMethod: method,
+        showGoogleLoginToast: toastMessage,
+      }));
     } catch (error) {
       if (error.response?.status === 401) {
         // Token is explicitly invalid or expired

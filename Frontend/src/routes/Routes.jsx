@@ -2,8 +2,10 @@ import React, { Suspense, lazy } from 'react';
 import { Routes, Route } from 'react-router-dom';
 
 import ProtectedRoute from './ProtectedRoute.jsx';
+import AdminRoute from './AdminRoute.jsx';
 
 // Lazy load your page components
+const AdminDashboard = lazy(() => import('@/pages/admin/AdminDashboard'));
 const Home = lazy(() => import('@/pages/modules/Home'));
 const Login = lazy(() => import('@/pages/auth/Login'));
 const Register = lazy(() => import('@/pages/auth/Register'));
@@ -53,6 +55,7 @@ const AppRoutes = () => {
         <Route path="/start-selling" element={<ProtectedRoute><StartSellingPage /></ProtectedRoute>} />
         <Route path="/order/:orderId" element={<ProtectedRoute><OrderDetailPage /></ProtectedRoute>} />
         <Route path="/auction/:auctionId" element={<AuctionDetailsPage />} />
+        <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </Suspense>

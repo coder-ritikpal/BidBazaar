@@ -123,4 +123,20 @@ export const getSoldItems = async (page = 1, limit = 10) => {
   return api.get(`/dashboard/inventory/sold-items`, { params: { page, limit } });
 };
 
+// --- Admin API Calls (proxied through Dashboard BFF) ---
+
+export const adminGetUsers = async ({ page = 1, limit = 15, search = '', role = '', status = '' } = {}) => {
+  return api.get(`/dashboard/admin/users`, {
+    params: { page, limit, search, role, status },
+  });
+};
+
+export const adminToggleUserBan = async (userId, { isBanned, reason }) => {
+  return api.patch(`/dashboard/admin/users/${userId}/ban`, { isBanned, reason });
+};
+
+export const adminUpdateUserRole = async (userId, role) => {
+  return api.patch(`/dashboard/admin/users/${userId}/role`, { role });
+};
+
 // Add other API functions as you create them
