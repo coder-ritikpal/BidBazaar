@@ -165,7 +165,7 @@ const Navbar = () => { // No longer receives theme and toggleTheme as props
 
         {/* Left Side: Logo Image */}
         <Link to="/" className={logoLinkClasses}>
-          <img src="/icon.png" alt="BidBazaar Logo" className={logoImageClasses} />
+          <img src="/icon.png" alt="BidBazaar Logo" width={50} height={48} className={logoImageClasses} />
           <h1 className={logoTextClasses}>BidBazaar</h1>
         </Link>
 

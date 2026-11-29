@@ -17,7 +17,7 @@ const Footer = () => {
         {/* Section 1: About Us */}
         <div>
           <div className={classes.logoContainer}>
-            <img src="/icon.png" alt="BidBazaar Logo" className={classes.footerLogo} />
+            <img src="/icon.png" alt="BidBazaar Logo" width={50} height={48} className={classes.footerLogo} />
             <h3 className={classes.appName}>BidBazaar</h3>
           </div>
           <p className={classes.aboutUsDescription}>
