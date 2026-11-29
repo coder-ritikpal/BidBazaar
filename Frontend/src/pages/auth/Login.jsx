@@ -44,6 +44,8 @@ const Login = () => {
 
       if (error === 'google_auth_failed') {
         toast.error('Google authentication failed. Please try again.');
+      } else if (error === 'account_banned') {
+        toast.error('Your account has been suspended. Please contact support.');
       } else {
         // Handle other potential errors if needed
         toast.error(`Authentication failed: ${error}`);
@@ -83,9 +85,9 @@ const Login = () => {
         password: formData.password,
       });
       toast.success('Login successful!'); // Show success toast
-      login(response.data.user, response.data.token, 'email'); // Correctly access user and token from response.data
-      navigate('/'); // Navigate to home page on successful login
-      const from = location.state?.from || '/';
+      const loggedInUser = response.data.user;
+      login(loggedInUser, response.data.token, 'email'); // Correctly access user and token from response.data
+      const from = loggedInUser?.role === 'admin' ? '/admin' : (location.state?.from || '/');
       navigate(from, { replace: true });
     } catch (error) {
       console.error('Error logging in user:', error);

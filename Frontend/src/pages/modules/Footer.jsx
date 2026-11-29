@@ -1,11 +1,14 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useThemeStore } from '@/store/themeStore';
+import { useAuthStore } from '@/store/authStore';
 import { getFooterClasses } from '@/styles/modules/footerStyles';
 import { Facebook, Twitter, Instagram, Linkedin } from 'lucide-react';
 
 const Footer = () => {
   const { theme } = useThemeStore();
+  const user = useAuthStore((state) => state.user);
+  const isAdmin = user?.role === 'admin';
   const classes = getFooterClasses(theme);
 
   return (
@@ -42,8 +45,14 @@ const Footer = () => {
             <li><Link to="/auctions" className={classes.linkItem}>All Auctions</Link></li>
             <li><Link to="/categories" className={classes.linkItem}>Categories</Link></li>
             <li><Link to="/how-it-works" className={classes.linkItem}>How It Works</Link></li>
-            <li><Link to="/login" className={classes.linkItem}>Start Selling</Link></li>
-            <li><Link to="/wishlist" className={classes.linkItem}>Wishlist</Link></li>
+            {isAdmin ? (
+              <li><Link to="/admin" className={classes.linkItem}>Admin Console</Link></li>
+            ) : (
+              <>
+                <li><Link to="/login" className={classes.linkItem}>Start Selling</Link></li>
+                <li><Link to="/wishlist" className={classes.linkItem}>Wishlist</Link></li>
+              </>
+            )}
           </ul>
         </div>
 

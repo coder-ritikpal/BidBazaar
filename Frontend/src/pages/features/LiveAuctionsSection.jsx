@@ -24,7 +24,8 @@ const LiveAuctionsSection = ({ selectedCategory }) => {
   const [now, setNow] = useState(Date.now());
   const [displayAuctions, setDisplayAuctions] = useState([]);
   const navigate = useNavigate();
-  const { isLoggedIn } = useAuthStore();
+  const { isLoggedIn, user } = useAuthStore();
+  const isAdmin = user?.role === 'admin';
 
   const { wishlist, fetchWishlist, addToWishlist, removeFromWishlist } = useDashboardStore();
   const wishlistIds = useMemo(() => new Set((wishlist || []).map((item) => String(item._id))), [wishlist]);
@@ -56,10 +57,10 @@ const LiveAuctionsSection = ({ selectedCategory }) => {
   }, [auctions, now]);
 
   useEffect(() => {
-    if (isLoggedIn) {
+    if (isLoggedIn && !isAdmin) {
       fetchWishlist();
     }
-  }, [isLoggedIn, fetchWishlist]);
+  }, [isLoggedIn, isAdmin, fetchWishlist]);
 
   const filteredAuctions = useMemo(() => {
     if (!selectedCategory || selectedCategory === 'All') {
@@ -175,13 +176,15 @@ const LiveAuctionsSection = ({ selectedCategory }) => {
                 <span className={getStatusBadgeClasses(auction.status)}>
                   {getStatusLabel(auction.status)}
                 </span>
-                <button
-                  onClick={(e) => handleWishlist(e, auctionId)}
-                  className="absolute top-2 right-2 p-2 rounded-full bg-white/80 hover:bg-white transition-colors z-10"
-                  title={isWishlisted ? "In Wishlist" : "Add to Wishlist"}
-                >
-                  <Heart size={20} className={isWishlisted ? "fill-red-500 text-red-500" : "text-gray-600 hover:text-red-500"} />
-                </button>
+                {!isAdmin && (
+                  <button
+                    onClick={(e) => handleWishlist(e, auctionId)}
+                    className="absolute top-2 right-2 p-2 rounded-full bg-white/80 hover:bg-white transition-colors z-10"
+                    title={isWishlisted ? "In Wishlist" : "Add to Wishlist"}
+                  >
+                    <Heart size={20} className={isWishlisted ? "fill-red-500 text-red-500" : "text-gray-600 hover:text-red-500"} />
+                  </button>
+                )}
                 <img src={auction.images?.[0]?.url || auction.image} alt={auction.title} className={classes.auctionImage} loading="lazy" />
                 <h3 className={classes.auctionTitle}>{auction.title}</h3>
                 <p className={classes.auctionPrice}>
@@ -197,9 +200,11 @@ const LiveAuctionsSection = ({ selectedCategory }) => {
         <Link to="/auctions" className={classes.seeMoreButton}>
           See All Auctions <ArrowRight className="ml-2 w-5 h-5" />
         </Link>
-        <Link to="/start-selling" className={classes.listYourItemButton}>
-          <PlusCircle className="mr-2 w-5 h-5" /> List Your Item
-        </Link>
+        {!isAdmin && (
+          <Link to="/start-selling" className={classes.listYourItemButton}>
+            <PlusCircle className="mr-2 w-5 h-5" /> List Your Item
+          </Link>
+        )}
       </div>
     </div>
   );

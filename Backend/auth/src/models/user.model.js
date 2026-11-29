@@ -17,6 +17,23 @@ const userSchema = new mongoose.Schema({
   zipCode: { type: String, required: false },
   country: { type: String, required: false },
   profilePicture: { type: String, required: false },
+  role: {
+    type: String,
+    enum: ["user", "admin"],
+    default: "user",
+  },
+  isBanned: {
+    type: Boolean,
+    default: false,
+  },
+  bannedReason: {
+    type: String,
+    default: null,
+  },
+  bannedAt: {
+    type: Date,
+    default: null,
+  },
 },{ timestamps: true});
 
 // A partial index only applies the unique constraint to documents that match the filter.

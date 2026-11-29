@@ -11,9 +11,12 @@ const Heading = () => {
   const navigate = useNavigate();
   const theme = useThemeStore((state) => state.theme);
   const classes = getHeadingClasses(theme);
+  const isAdmin = user?.role === 'admin';
 
   const handleStartSellingClick = () => {
-    if (!user) {
+    if (isAdmin) {
+      navigate('/admin');
+    } else if (!user) {
       navigate('/login');
     } else {
       navigate('/start-selling');
@@ -48,7 +51,7 @@ const Heading = () => {
             className={classes.startSellingButton}
             onClick={handleStartSellingClick}
           >
-            Start Selling
+            {isAdmin ? 'Admin Console' : 'Start Selling'}
           </Button>
           <Button 
             className={classes.browseAuctionsButton}

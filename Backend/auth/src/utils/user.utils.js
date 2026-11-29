@@ -1,6 +1,15 @@
 /**
  * User data transformation utilities
  */
+import config from "../config/config.js";
+
+/**
+ * Checks whether an email is listed in the configured ADMIN_EMAILS env var.
+ */
+export const isConfiguredAdminEmail = (email) => {
+  if (!email || typeof email !== "string") return false;
+  return config.ADMIN_EMAILS.includes(email.trim().toLowerCase());
+};
 
 export const toUserResponse = (user) => {
   if (!user) return null;
@@ -20,6 +29,11 @@ export const toUserResponse = (user) => {
     state: userObject.state || null,
     zipCode: userObject.zipCode || null,
     country: userObject.country || null,
+    role: userObject.role || 'user',
+    isBanned: Boolean(userObject.isBanned),
+    bannedReason: userObject.bannedReason || null,
+    bannedAt: userObject.bannedAt || null,
+    createdAt: userObject.createdAt || null,
   };
 };
 

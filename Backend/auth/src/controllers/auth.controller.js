@@ -83,9 +83,16 @@ export const getMe = async (req, res) => {
       return res.status(401).json({ message: "Not authenticated" });
     }
 
-    return res.status(200).json({
+    const currentRole = req.user.role || "user";
+    const payload = {
       user: toUserResponse(req.user),
-    });
+    };
+
+    if (req.tokenRole && req.tokenRole !== currentRole) {
+      payload.token = authService.signAuthToken(req.user);
+    }
+
+    return res.status(200).json(payload);
   } catch (error) {
     console.error("Error fetching user data:", error);
     return res.status(500).json({ message: "Internal server error" });
@@ -154,5 +161,63 @@ export const updateProfile = async (req, res) => {
     }
     console.error("Error updating profile:", error);
     return res.status(500).json({ message: "Failed to update profile" });
+  }
+};
+
+export const getAdminUsers = async (req, res) => {
+  try {
+    const result = await authService.getAdminUsers(req.query);
+    return res.status(200).json(result);
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error fetching admin user list:", error);
+    return res.status(500).json({ message: "Failed to fetch users" });
+  }
+};
+
+export const toggleUserBan = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { isBanned, reason } = req.body || {};
+    const user = await authService.toggleUserBan({
+      targetUserId: userId,
+      adminUserId: req.user?.id,
+      isBanned,
+      reason,
+    });
+    return res.status(200).json({
+      message: user.isBanned ? "User suspended successfully" : "User unsuspended successfully",
+      user,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error updating user ban status:", error);
+    return res.status(500).json({ message: "Failed to update user ban status" });
+  }
+};
+
+export const updateUserRole = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { role } = req.body || {};
+    const user = await authService.updateUserRole({
+      targetUserId: userId,
+      adminUserId: req.user?.id,
+      role,
+    });
+    return res.status(200).json({
+      message: "User role updated successfully",
+      user,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error updating user role:", error);
+    return res.status(500).json({ message: "Failed to update user role" });
   }
 };

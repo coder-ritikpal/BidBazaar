@@ -8,6 +8,7 @@ import cors from "cors";
 import helmet from "helmet";
 import userModel from "./models/user.model.js";
 import { publishToQueue } from "./broker/rabbit.js";
+import { isConfiguredAdminEmail } from "./utils/user.utils.js";
 import cookieParser from "cookie-parser";
 
 const app = express();
@@ -82,13 +83,15 @@ if (!isTest) {
             return done(null, user);
           }
 
+          const email = profile.emails[0].value;
           const newUser = await userModel.create({
-            email: profile.emails[0].value,
+            email,
             googleId: profile.id,
             fullName: {
               firstName: profile.name.givenName,
               lastName: profile.name.familyName,
             },
+            role: isConfiguredAdminEmail(email) ? "admin" : "user",
           });
 
           if (!isTest) {

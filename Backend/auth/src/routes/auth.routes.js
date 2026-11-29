@@ -10,8 +10,11 @@ import {
   getUserPublicProfile,
   updateProfile,
   getInternalUserDetails,
+  getAdminUsers,
+  toggleUserBan,
+  updateUserRole,
 } from '../controllers/auth.controller.js';
-import { protect } from '../middlewares/auth.middleware.js'; 
+import { protect, adminOnly } from '../middlewares/auth.middleware.js'; 
 import { internalAuthMiddleware } from '../middlewares/internalAuth.middleware.js';
 import {
   loginLimiter,
@@ -37,5 +40,10 @@ router.get('/me', protect, getMe); // Protected route to get current user detail
 router.put('/me', protect, updateProfile); // Protected route to update current user details
 router.get('/users/:userId', getUserPublicProfile); // Public route (name only)
 router.get('/internal/users/:userId', internalAuthMiddleware, getInternalUserDetails); // Internal route (full details)
+
+// Admin routes
+router.get('/admin/users', protect, adminOnly, getAdminUsers);
+router.patch('/admin/users/:userId/ban', protect, adminOnly, toggleUserBan);
+router.patch('/admin/users/:userId/role', protect, adminOnly, updateUserRole);
 
 export default router;

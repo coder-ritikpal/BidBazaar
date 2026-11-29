@@ -4,10 +4,15 @@ import AppRoutes from './routes/Routes.jsx'
 import { ToastContainer, toast } from 'react-toastify';
 import { useAuthStore } from '@/store/authStore'
 import { useThemeStore } from '@/store/themeStore';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import api from './utils/api';
 import Loading from './pages/modules/Loading';
+
+// Track single-use OAuth codes at module scope so React StrictMode double-mounts
+// do not exchange the same code twice or race checkAuthStatus against an active exchange.
+const exchangedGoogleCodes = new Set();
+let activeGoogleExchange = null;
 
 const App = () => {
   const theme = useThemeStore((state) => state.theme);
@@ -16,6 +21,8 @@ const App = () => {
   const showGoogleLoginToast = useAuthStore((state) => state.showGoogleLoginToast);
   const clearGoogleLoginToast = useAuthStore((state) => state.clearGoogleLoginToast);
   const navigate = useNavigate();
+  const location = useLocation();
+  const isAdminPath = location.pathname.startsWith('/admin');
 
   const [isWakingUp, setIsWakingUp] = useState(true);
 
@@ -37,20 +44,29 @@ const App = () => {
 
   useEffect(() => {
     // Wake up backend services logic
+    const toServiceOrigin = (rawUrl) => {
+      if (!rawUrl) return null;
+      try {
+        return new URL(rawUrl).origin;
+      } catch {
+        return rawUrl;
+      }
+    };
+
     const wakeUpServices = async () => {
       // 1. Critical services needed immediately
       const criticalUrls = [
-        import.meta.env.VITE_API_URL_DASHBOARD,
-        import.meta.env.VITE_API_URL_AUTH,
-        import.meta.env.VITE_API_URL_FEATURES, // Auctions
+        toServiceOrigin(import.meta.env.VITE_API_URL_DASHBOARD),
+        toServiceOrigin(import.meta.env.VITE_API_URL_AUTH),
+        toServiceOrigin(import.meta.env.VITE_API_URL_FEATURES), // Auctions
       ].filter(Boolean); // Filter out undefined if missing in .env
 
       // 2. Services that can wake up quietly in the background
       const backgroundUrls = [
-        import.meta.env.VITE_API_URL_INVENTORY,
-        import.meta.env.VITE_API_URL_CART,
-        import.meta.env.VITE_API_URL_PAYMENT,
-        import.meta.env.VITE_API_URL_MAIL
+        toServiceOrigin(import.meta.env.VITE_API_URL_INVENTORY),
+        toServiceOrigin(import.meta.env.VITE_API_URL_CART),
+        toServiceOrigin(import.meta.env.VITE_API_URL_PAYMENT),
+        toServiceOrigin(import.meta.env.VITE_API_URL_MAIL)
       ].filter(Boolean);
 
       // Start waking background services quietly (fire-and-forget)
@@ -79,16 +95,26 @@ const App = () => {
     const code = params.get('code');
     const authFlow = params.get('auth_flow');
 
-    if (code) {
-      api.post(`/dashboard/auth/google/exchange`, { code })
+    if (code && !exchangedGoogleCodes.has(code)) {
+      exchangedGoogleCodes.add(code);
+      params.delete('code');
+      params.delete('auth_flow');
+      const remainingSearch = params.toString();
+      const cleanedUrl = `${window.location.pathname}${remainingSearch ? `?${remainingSearch}` : ''}`;
+      window.history.replaceState({}, document.title, cleanedUrl);
+
+      if (authFlow) sessionStorage.setItem('auth_flow', authFlow);
+
+      activeGoogleExchange = api.post(`/dashboard/auth/google/exchange`, { code })
         .then(response => {
           const { user, token } = response.data;
           login(user, token, 'google');
-          window.history.replaceState({}, document.title, window.location.pathname); // Clean up URL
-          if (authFlow) sessionStorage.setItem('auth_flow', authFlow);
 
           const redirectPath = sessionStorage.getItem('redirect_after_login');
-          if (redirectPath) {
+          if (user?.role === 'admin') {
+            sessionStorage.removeItem('redirect_after_login');
+            navigate('/admin', { replace: true });
+          } else if (redirectPath) {
             sessionStorage.removeItem('redirect_after_login');
             navigate(redirectPath, { replace: true });
           }
@@ -96,12 +122,12 @@ const App = () => {
         .catch(e => {
           console.error("Failed to exchange code:", e);
           toast.error("Google sign-in failed. Please try again.");
-          window.history.replaceState({}, document.title, window.location.pathname);
         })
         .finally(() => {
+          activeGoogleExchange = null;
           checkAuthStatus();
         });
-    } else {
+    } else if (!activeGoogleExchange) {
       checkAuthStatus();
     }
   }, [checkAuthStatus, login, navigate]);
@@ -121,7 +147,7 @@ const App = () => {
 
   return (
     <>
-      <Navbar />
+      {!isAdminPath && <Navbar />}
       <ToastContainer position="top-center" autoClose={3000} hideProgressBar={true} newestOnTop={true} closeOnClick rtl={false} pauseOnFocusLoss draggable pauseOnHover theme="colored" />
       <AppRoutes />
     </>

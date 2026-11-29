@@ -31,7 +31,8 @@ const LiveAuctionsFullPage = () => { // Renamed component
   const [now, setNow] = useState(Date.now()); // Local state for current time
   const [page, setPage] = useState(1);
   const navigate = useNavigate();
-  const { isLoggedIn } = useAuthStore();
+  const { isLoggedIn, user } = useAuthStore();
+  const isAdmin = user?.role === 'admin';
 
   const { wishlist, fetchWishlist, addToWishlist, removeFromWishlist } = useDashboardStore();
   const wishlistIds = useMemo(() => new Set((wishlist || []).map((item) => String(item._id))), [wishlist]);
@@ -91,10 +92,10 @@ const LiveAuctionsFullPage = () => { // Renamed component
   }, [searchedAndFilteredAuctions, now]);
 
   useEffect(() => {
-    if (isLoggedIn) {
+    if (isLoggedIn && !isAdmin) {
       fetchWishlist();
     }
-  }, [isLoggedIn, fetchWishlist]);
+  }, [isLoggedIn, isAdmin, fetchWishlist]);
 
   const getAuctionTimeLabel = (auction) => {
     if (auction.status === 'upcoming') {
@@ -202,15 +203,17 @@ const LiveAuctionsFullPage = () => { // Renamed component
                     <span className={getStatusBadgeClasses(auction.status)}>
                       {getStatusLabel(auction.status)}
                     </span>
-                    <button
-                      onClick={(e) => handleWishlist(e, auctionId)}
-                      className={`${classes.wishlistButton} ${
-                        isWishlisted ? 'text-red-500' : 'text-gray-600 group-hover:text-red-500'
-                      }`}
-                      title={isWishlisted ? "In Wishlist" : "Add to Wishlist"}
-                    >
-                      <Heart size={20} className={isWishlisted ? "fill-red-500" : ""} />
-                    </button>
+                    {!isAdmin && (
+                      <button
+                        onClick={(e) => handleWishlist(e, auctionId)}
+                        className={`${classes.wishlistButton} ${
+                          isWishlisted ? 'text-red-500' : 'text-gray-600 group-hover:text-red-500'
+                        }`}
+                        title={isWishlisted ? "In Wishlist" : "Add to Wishlist"}
+                      >
+                        <Heart size={20} className={isWishlisted ? "fill-red-500" : ""} />
+                      </button>
+                    )}
                   </div>
                   <div className={classes.cardContent}>
                     <h3 className={classes.cardTitle}>{auction.title}</h3>
