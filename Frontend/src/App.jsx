@@ -1,13 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import Navbar from './pages/modules/Navbar'
 import AppRoutes from './routes/Routes.jsx'
 import { ToastContainer, toast } from 'react-toastify';
 import { useAuthStore } from '@/store/authStore'
 import { useThemeStore } from '@/store/themeStore';
 import { useNavigate, useLocation } from 'react-router-dom';
-import axios from 'axios';
 import api from './utils/api';
-import Loading from './pages/modules/Loading';
 
 // Track single-use OAuth codes at module scope so React StrictMode double-mounts
 // do not exchange the same code twice or race checkAuthStatus against an active exchange.
@@ -23,8 +21,6 @@ const App = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const isAdminPath = location.pathname.startsWith('/admin');
-
-  const [isWakingUp, setIsWakingUp] = useState(true);
 
   // Synchronize theme with document and body to prevent white overflow stripes
   useEffect(() => {
@@ -43,50 +39,33 @@ const App = () => {
   }, [theme]);
 
   useEffect(() => {
-    // Wake up backend services logic
-    const toServiceOrigin = (rawUrl) => {
+    // Non-blocking background wake-up for hosted services (never delays initial paint or pings localhost)
+    const toHostedOrigin = (rawUrl) => {
       if (!rawUrl) return null;
       try {
-        return new URL(rawUrl).origin;
+        const parsed = new URL(rawUrl);
+        if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+          return null;
+        }
+        return parsed.origin;
       } catch {
-        return rawUrl;
+        return null;
       }
     };
 
-    const wakeUpServices = async () => {
-      // 1. Critical services needed immediately
-      const criticalUrls = [
-        toServiceOrigin(import.meta.env.VITE_API_URL_DASHBOARD),
-        toServiceOrigin(import.meta.env.VITE_API_URL_AUTH),
-        toServiceOrigin(import.meta.env.VITE_API_URL_FEATURES), // Auctions
-      ].filter(Boolean); // Filter out undefined if missing in .env
+    const serviceOrigins = [
+      toHostedOrigin(import.meta.env.VITE_API_URL_DASHBOARD),
+      toHostedOrigin(import.meta.env.VITE_API_URL_AUTH),
+      toHostedOrigin(import.meta.env.VITE_API_URL_FEATURES),
+      toHostedOrigin(import.meta.env.VITE_API_URL_INVENTORY),
+      toHostedOrigin(import.meta.env.VITE_API_URL_CART),
+      toHostedOrigin(import.meta.env.VITE_API_URL_PAYMENT),
+      toHostedOrigin(import.meta.env.VITE_API_URL_MAIL),
+    ].filter(Boolean);
 
-      // 2. Services that can wake up quietly in the background
-      const backgroundUrls = [
-        toServiceOrigin(import.meta.env.VITE_API_URL_INVENTORY),
-        toServiceOrigin(import.meta.env.VITE_API_URL_CART),
-        toServiceOrigin(import.meta.env.VITE_API_URL_PAYMENT),
-        toServiceOrigin(import.meta.env.VITE_API_URL_MAIL)
-      ].filter(Boolean);
-
-      // Start waking background services quietly (fire-and-forget)
-      backgroundUrls.forEach(url => {
-         axios.get(url).catch(() => {});
-      });
-
-      if (criticalUrls.length > 0) {
-        // Wait ONLY for critical services
-        const criticalRequests = criticalUrls.map(url => axios.get(url));
-        await Promise.allSettled(criticalRequests);
-      } else {
-        // Fallback in case env is not set up correctly yet, wait a small timeout
-        await new Promise(resolve => setTimeout(resolve, 2000));
-      }
-
-      setIsWakingUp(false);
-    };
-
-    wakeUpServices();
+    serviceOrigins.forEach((origin) => {
+      fetch(origin, { mode: 'no-cors' }).catch(() => {});
+    });
   }, []);
 
   useEffect(() => {
@@ -140,10 +119,6 @@ const App = () => {
       clearGoogleLoginToast();
     }
   }, [showGoogleLoginToast, clearGoogleLoginToast]);
-
-  if (isWakingUp) {
-    return <Loading />;
-  }
 
   return (
     <>

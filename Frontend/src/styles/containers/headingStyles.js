@@ -1,6 +1,6 @@
 export const getHeadingClasses = () => {
   return {
-    heroContainer: "w-full min-h-[90vh] md:min-h-screen flex flex-col items-center justify-start pt-[15vh] px-4 relative overflow-hidden bg-[url('/hero-bg.png')] bg-cover bg-center bg-no-repeat",
+    heroContainer: "w-full min-h-[90vh] md:min-h-screen flex flex-col items-center justify-start pt-[15vh] px-4 relative overflow-hidden bg-[url('/hero-bg.jpg')] bg-cover bg-center bg-no-repeat",
     contentWrapper: "relative z-10 max-w-5xl mx-auto text-center flex flex-col items-center",
     titleContainer: "text-5xl md:text-6xl lg:text-7xl font-extrabold mb-6 leading-tight tracking-tight flex flex-col items-center gap-2 font-sans",
     liveAuctionsText: "bg-clip-text text-transparent bg-linear-to-r from-cyan-300 to-blue-400 drop-shadow-[0_0_25px_rgba(56,189,248,0.8)] transition-transform duration-500 hover:scale-105 cursor-default",
