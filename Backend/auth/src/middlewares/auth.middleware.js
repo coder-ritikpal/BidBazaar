@@ -26,10 +26,26 @@ export const protect = async (req, res, next) => {
       return res.status(401).json({ message: 'Not authorized, user not found' });
     }
 
+    if (user.isBanned) {
+      const reasonSuffix = user.bannedReason ? ` Reason: ${user.bannedReason}` : '';
+      return res.status(403).json({ message: `Your account has been suspended.${reasonSuffix}` });
+    }
+
     req.user = user;
+    req.tokenRole = decoded.role || 'user';
     next();
   } catch (error) {
     console.error('Token verification failed. Error:', error.message);
     return res.status(401).json({ message: 'Not authorized, token failed' });
   }
+};
+
+/**
+ * Restricts route access to users with the admin role.
+ */
+export const adminOnly = (req, res, next) => {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ message: 'Access denied: Admin privileges required' });
+  }
+  next();
 };
