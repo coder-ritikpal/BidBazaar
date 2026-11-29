@@ -32,8 +32,11 @@ import {
   updateProductBFF,
   deleteProductBFF,
   getUserPublicProfileBFF,
+  getAdminUsersBFF,
+  toggleUserBanBFF,
+  updateUserRoleBFF,
 } from "../controllers/dashboard.controller.js";
-import { authMiddleware } from "../middlewares/auth.middleware.js";
+import { authMiddleware, adminMiddleware } from "../middlewares/auth.middleware.js";
 import upload from "../middlewares/upload.middleware.js"; // Import the upload middleware
 import { validateImageUploads } from "../middlewares/validateImageUploads.middleware.js";
 
@@ -117,5 +120,10 @@ router.post("/orders/:orderId/deliver", authMiddleware, confirmDeliveryBFF);
 // Payment Service
 router.post("/payments/create-order", authMiddleware, createPaymentOrder);
 router.post("/payments/verify", authMiddleware, verifyPayment);
+
+// Admin Routes (Auth Service Proxy)
+router.get("/admin/users", authMiddleware, adminMiddleware, getAdminUsersBFF);
+router.patch("/admin/users/:userId/ban", authMiddleware, adminMiddleware, toggleUserBanBFF);
+router.patch("/admin/users/:userId/role", authMiddleware, adminMiddleware, updateUserRoleBFF);
 
 export default router;

@@ -20,7 +20,7 @@ app.use(cors(
         // The frontend is deployed separately from this BFF.  Keep localhost
         // working for development while allowing the configured production URL.
         origin: ["http://localhost:5173", config.FRONTEND_URL],
-        methods: ["GET", "POST", "PUT", "DELETE"],
+        methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
         allowedHeaders: ["Content-Type", "Authorization"],
         credentials: true,
     }

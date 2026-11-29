@@ -442,3 +442,42 @@ export const getUserPublicProfileBFF = async (req, res) => {
     return res.status(error.statusCode || 500).json(toPublicError(error));
   }
 };
+
+// --- Admin Proxies (Auth Service) ---
+
+export const getAdminUsersBFF = async (req, res) => {
+  try {
+    const url = new URL("/api/auth/admin/users", config.AUTH_SERVICE_URL);
+    for (const [key, value] of Object.entries(req.query || {})) {
+      if (value !== undefined && value !== "") {
+        url.searchParams.set(key, value);
+      }
+    }
+    const data = await forwardRequest(req, url);
+    return res.status(200).json(data);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json(toPublicError(error));
+  }
+};
+
+export const toggleUserBanBFF = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const url = new URL(`/api/auth/admin/users/${userId}/ban`, config.AUTH_SERVICE_URL);
+    const data = await forwardRequest(req, url);
+    return res.status(200).json(data);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json(toPublicError(error));
+  }
+};
+
+export const updateUserRoleBFF = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const url = new URL(`/api/auth/admin/users/${userId}/role`, config.AUTH_SERVICE_URL);
+    const data = await forwardRequest(req, url);
+    return res.status(200).json(data);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json(toPublicError(error));
+  }
+};
