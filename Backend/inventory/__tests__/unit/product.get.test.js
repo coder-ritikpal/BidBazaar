@@ -47,7 +47,7 @@ describe("GET /api/products", () => {
     expect(response.body.products[1]._id).toBe(first._id.toString());
   });
 
-  it("updates expired review products to approved", async () => {
+  it("keeps under_review products under_review even when reviewEndsAt is in the past", async () => {
     const sellerId = new mongoose.Types.ObjectId();
 
     const product = await productModel.create(
@@ -61,9 +61,9 @@ describe("GET /api/products", () => {
 
     expect(response.status).toBe(200);
 
-    const updated = await productModel.findById(product._id);
+    const unchanged = await productModel.findById(product._id);
 
-    expect(updated.reviewStatus).toBe("approved");
+    expect(unchanged.reviewStatus).toBe("under_review");
   });
 
   it("returns an empty array when no products exist", async () => {

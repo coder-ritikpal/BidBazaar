@@ -5,7 +5,7 @@ import bidModel from "../models/bid.model.js";
 import { publishToQueue } from "../broker/rabbit.js";
 import config from "../config/config.js";
 import { AUCTION_DURATION_UNITS } from "../constants/auction.constants.js";
-import { getCache, setCache } from "../cache/redis.js";
+import { getCache, setCache, clearCache } from "../cache/redis.js";
 import {
   ensureMinAuctionDuration,
   isValidDurationUnit,
@@ -13,6 +13,8 @@ import {
   getAuctionStatus,
   toAuctionResponse,
 } from "../utils/auction.utils.js";
+
+const clearAuctionCache = () => clearCache("all_auctions:*");
 
 /**
  * Triggers automatic order creation in the Cart service for a won auction.
@@ -71,6 +73,10 @@ export const triggerAutoCreateOrder = (auction, retries = 5, initialDelay = 2000
  * Transitions auction state (live events, resolving winners, setting deleteAt, and publish events).
  */
 export const processAuctionTransitions = async (auction) => {
+  if (auction.moderationStatus === "pending" || auction.moderationStatus === "rejected") {
+    return auction;
+  }
+
   const endAuctionAtTime = getAuctionEndTime(auction).getTime();
   const currentStatus = getAuctionStatus(auction);
   let shouldSave = false;
@@ -201,7 +207,12 @@ export const createAuction = async (body) => {
     throw error;
   }
 
-  if (reviewEndsAtDate <= now) {
+  const moderationStatus =
+    body.moderationStatus === "pending" || body.moderationStatus === "rejected"
+      ? body.moderationStatus
+      : "approved";
+
+  if (moderationStatus === "approved" && reviewEndsAtDate <= now) {
     const error = new Error("Review end time must be in the future.");
     error.statusCode = 400;
     throw error;
@@ -225,6 +236,7 @@ export const createAuction = async (body) => {
     startAuctionAt: body.startAuctionAt,
     auctionDuration: Number(body.auctionDuration),
     auctionDurationUnit: body.auctionDurationUnit,
+    moderationStatus,
     size: body.size,
     sizeUnit: body.sizeUnit,
     weight: body.weight,
@@ -235,6 +247,10 @@ export const createAuction = async (body) => {
     material: body.material,
     images: body.images || [],
   });
+
+  if (moderationStatus === "approved") {
+    await clearAuctionCache();
+  }
 
   return {
     isExisting: false,
@@ -258,6 +274,7 @@ export const getAuctions = async ({ page = 1, limit = 50 } = {}) => {
   const filter = {
     $and: [
       { cancelledAt: null },
+      { moderationStatus: { $nin: ["pending", "rejected"] } },
       {
         $or: [{ deleteAt: null }, { deleteAt: { $gt: now } }],
       },
@@ -279,6 +296,7 @@ export const getAuctions = async ({ page = 1, limit = 50 } = {}) => {
     const needed = MIN_AUCTIONS - auctions.length;
     const fallbackResults = await auctionModel.find({
       cancelledAt: null,
+      moderationStatus: { $nin: ["pending", "rejected"] },
       _id: { $nin: Array.from(existingIdSet) },
     })
       .sort({ endAuctionAt: -1, createdAt: -1, _id: -1 })
@@ -313,7 +331,7 @@ export const getAuctions = async ({ page = 1, limit = 50 } = {}) => {
 /**
  * Fetches a single auction by ID, resolving any pending transitions on-demand.
  */
-export const getAuctionById = async (auctionId) => {
+export const getAuctionById = async (auctionId, viewingUser = null) => {
   if (!mongoose.Types.ObjectId.isValid(auctionId)) {
     const error = new Error("Invalid auction ID format.");
     error.statusCode = 400;
@@ -325,6 +343,17 @@ export const getAuctionById = async (auctionId) => {
     const error = new Error("Auction not found");
     error.statusCode = 404;
     throw error;
+  }
+
+  if (auction.moderationStatus === "pending" || auction.moderationStatus === "rejected") {
+    const viewerId = viewingUser?.id ? String(viewingUser.id) : null;
+    const isSeller = Boolean(viewerId && String(auction.sellerId) === viewerId);
+    const isAdmin = viewingUser?.role === "admin";
+    if (!isSeller && !isAdmin) {
+      const error = new Error("Auction not found");
+      error.statusCode = 404;
+      throw error;
+    }
   }
 
   const currentStatus = getAuctionStatus(auction);
@@ -369,7 +398,14 @@ export const updateAuction = async (auctionId, body) => {
     throw error;
   }
 
-  if (body.reviewEndsAt !== undefined && nextReviewEndsAt <= now) {
+  const nextModerationStatus =
+    body.moderationStatus === "pending" ||
+    body.moderationStatus === "approved" ||
+    body.moderationStatus === "rejected"
+      ? body.moderationStatus
+      : auction.moderationStatus || "approved";
+
+  if (body.reviewEndsAt !== undefined && nextModerationStatus === "approved" && nextReviewEndsAt <= now) {
     const error = new Error("Review end time must be in the future.");
     error.statusCode = 400;
     throw error;
@@ -402,6 +438,10 @@ export const updateAuction = async (auctionId, body) => {
     if (value !== undefined) auction[key] = value;
   }
 
+  if (body.moderationStatus !== undefined) {
+    auction.moderationStatus = nextModerationStatus;
+  }
+
   if (body.startingPrice !== undefined) {
     auction.startingPrice = Number(body.startingPrice);
     auction.currentPrice = Number(body.startingPrice);
@@ -415,6 +455,7 @@ export const updateAuction = async (auctionId, body) => {
   }
 
   const updatedAuction = await auction.save();
+  await clearAuctionCache();
   return toAuctionResponse(updatedAuction);
 };
 
@@ -428,7 +469,65 @@ export const deleteAuction = async (auctionId) => {
     error.statusCode = 404;
     throw error;
   }
+  await clearAuctionCache();
   return true;
+};
+
+/**
+ * Updates an auction's moderation state, schedule, or force-cancels it from Inventory Service.
+ */
+export const moderateAuction = async (auctionId, body = {}, io = null) => {
+  if (!mongoose.Types.ObjectId.isValid(auctionId)) {
+    const error = new Error("Invalid auction ID format.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const auction = await auctionModel.findById(auctionId);
+  if (!auction) {
+    const error = new Error("Auction not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (body.forceCancel) {
+    if (auction.winnerId) {
+      const error = new Error("Cannot remove an auction that has already ended with a winner.");
+      error.statusCode = 409;
+      throw error;
+    }
+    auction.cancelledAt = new Date();
+    auction.moderationStatus = "rejected";
+  } else {
+    if (
+      body.moderationStatus === "pending" ||
+      body.moderationStatus === "approved" ||
+      body.moderationStatus === "rejected"
+    ) {
+      auction.moderationStatus = body.moderationStatus;
+    }
+    if (body.startAuctionAt !== undefined) {
+      auction.startAuctionAt = new Date(body.startAuctionAt);
+    }
+    if (body.reviewEndsAt !== undefined) {
+      auction.reviewEndsAt = new Date(body.reviewEndsAt);
+    }
+    if (body.cancelledAt === null) {
+      auction.cancelledAt = null;
+    }
+  }
+
+  await auction.save();
+  await clearAuctionCache();
+
+  if (body.forceCancel && io) {
+    io.to(String(auction._id)).emit("auction_cancelled", {
+      auctionId: String(auction._id),
+      reason: body.reason || "Removed by administrator",
+    });
+  }
+
+  return toAuctionResponse(auction);
 };
 
 /**
@@ -515,6 +614,7 @@ export const cancelAuction = async (auctionId, sellerId) => {
 
   auction.cancelledAt = new Date();
   await auction.save();
+  await clearAuctionCache();
   return toAuctionResponse(auction);
 };
 

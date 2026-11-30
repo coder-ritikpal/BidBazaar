@@ -139,3 +139,81 @@ export const deleteProduct = async (req, res) => {
     });
   }
 };
+
+export const getAdminProducts = async (req, res) => {
+  try {
+    const result = await productService.getAdminProducts(req.query);
+    return res.status(200).json({
+      message: "Admin products fetched successfully",
+      ...result,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error fetching admin products:", error);
+    return res.status(500).json({ message: "Failed to fetch admin products" });
+  }
+};
+
+export const approveProduct = async (req, res) => {
+  try {
+    const product = await productService.approveProduct({
+      productId: req.params.productId,
+      adminId: getSellerId(req),
+    });
+    return res.status(200).json({
+      message: "Product approved successfully",
+      product,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error approving product:", error);
+    return res.status(500).json({ message: "Failed to approve product" });
+  }
+};
+
+export const rejectProduct = async (req, res) => {
+  try {
+    const product = await productService.rejectProduct({
+      productId: req.params.productId,
+      adminId: getSellerId(req),
+      reason: req.body?.reason,
+    });
+    return res.status(200).json({
+      message: "Product rejected successfully",
+      product,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error rejecting product:", error);
+    return res.status(500).json({ message: "Failed to reject product" });
+  }
+};
+
+export const adminRemoveProduct = async (req, res) => {
+  try {
+    const result = await productService.adminRemoveProduct({
+      productId: req.params.productId,
+      adminId: getSellerId(req),
+      reason: req.body?.reason,
+      permanent: Boolean(req.body?.permanent),
+    });
+    return res.status(200).json({
+      message: result.deleted
+        ? "Product permanently deleted"
+        : "Product removed from marketplace",
+      ...result,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error removing product:", error);
+    return res.status(500).json({ message: "Failed to remove product" });
+  }
+};

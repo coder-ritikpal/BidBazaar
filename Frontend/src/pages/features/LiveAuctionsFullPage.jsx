@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useThemeStore } from '@/store/themeStore';
 import Footer from '@/pages/modules/Footer'; // Assuming Footer is in modules
@@ -31,14 +31,24 @@ const LiveAuctionsFullPage = () => { // Renamed component
   const [now, setNow] = useState(Date.now()); // Local state for current time
   const [page, setPage] = useState(1);
   const navigate = useNavigate();
-  const { isLoggedIn, user } = useAuthStore();
+  const { isLoggedIn, user, syncTick } = useAuthStore();
   const isAdmin = user?.role === 'admin';
+  const lastSyncRef = useRef(syncTick);
 
   const { wishlist, fetchWishlist, addToWishlist, removeFromWishlist } = useDashboardStore();
   const wishlistIds = useMemo(() => new Set((wishlist || []).map((item) => String(item._id))), [wishlist]);
   useEffect(() => {
     fetchAllAuctions(page);
   }, [fetchAllAuctions, page]);
+
+  useEffect(() => {
+    if (syncTick === 0 || syncTick === lastSyncRef.current) return;
+    lastSyncRef.current = syncTick;
+    fetchAllAuctions(page, { silent: true });
+    if (isLoggedIn && !isAdmin) {
+      fetchWishlist({ silent: true });
+    }
+  }, [syncTick, page, isLoggedIn, isAdmin, fetchAllAuctions, fetchWishlist]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -194,8 +204,8 @@ const LiveAuctionsFullPage = () => { // Renamed component
           {!loading && !error && auctionsToDisplay.length > 0 && (
             <div className={classes.auctionGrid}>
               {auctionsToDisplay.map((auction) => {
-                const auctionId = auction._id;
-                const isWishlisted = wishlistIds.has(auctionId);
+                const auctionId = auction._id || auction.id;
+                const isWishlisted = wishlistIds.has(String(auctionId));
                 return (
                 <Link to={`/auction/${auctionId}`} key={auctionId} className={classes.auctionCard}>
                   <div className={classes.cardImageWrapper}>
@@ -224,7 +234,7 @@ const LiveAuctionsFullPage = () => { // Renamed component
                       <p className={classes.currentBidValue}>Rs.{auction.currentPrice}</p>
                     </div>
                     <p className={classes.auctionTimeRemaining}>{getAuctionTimeLabel(auction)}</p>
-                    <button className={classes.viewDetailsButton}>View Details</button>
+                    <span className={`inline-block text-center ${classes.viewDetailsButton}`}>View Details</span>
                   </div>
                 </Link>
               )})}

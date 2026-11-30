@@ -72,7 +72,7 @@ describe("GET /api/products/:productId", () => {
     expect(response.body.message).toBe("Product not found");
   });
 
-  it("updates reviewStatus to approved when review has ended", async () => {
+  it("keeps reviewStatus under_review even when reviewEndsAt is in the past", async () => {
     const sellerId = new mongoose.Types.ObjectId();
 
     const product = await productModel.create(
@@ -88,9 +88,9 @@ describe("GET /api/products/:productId", () => {
 
     expect(response.status).toBe(200);
 
-    const updated = await productModel.findById(product._id);
+    const unchanged = await productModel.findById(product._id);
 
-    expect(updated.reviewStatus).toBe("approved");
+    expect(unchanged.reviewStatus).toBe("under_review");
   });
 
   it("keeps reviewStatus under_review when review period is active", async () => {

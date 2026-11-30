@@ -105,11 +105,66 @@ describe("PUT /api/products/:productId", () => {
     expect(response.status).toBe(404);
   });
 
-  it("returns 403 after review period", async () => {
+  it("allows updating under_review product even after reviewEndsAt passes", async () => {
     const sellerId = new mongoose.Types.ObjectId();
 
     const product = await productModel.create(
       buildProductPayload(sellerId, {
+        reviewStatus: "under_review",
+        reviewEndsAt: new Date(Date.now() - 1000),
+      }),
+    );
+    product.auctionId = new mongoose.Types.ObjectId();
+    await product.save();
+
+    const response = await request(app)
+      .put(`/api/products/${product._id}`)
+      .set("Authorization", `Bearer ${createToken(sellerId)}`)
+      .send({
+        title: "Updated While Pending",
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body.product.title).toBe("Updated While Pending");
+  });
+
+  it("allows editing a rejected product and resets it back to under_review", async () => {
+    const sellerId = new mongoose.Types.ObjectId();
+
+    const product = await productModel.create(
+      buildProductPayload(sellerId, {
+        reviewStatus: "rejected",
+        rejectionReason: "Blurry photo",
+        moderatedAt: new Date(),
+      }),
+    );
+    product.auctionId = new mongoose.Types.ObjectId();
+    await product.save();
+
+    const response = await request(app)
+      .put(`/api/products/${product._id}`)
+      .set("Authorization", `Bearer ${createToken(sellerId)}`)
+      .send({
+        title: "Fixed Camera Listing",
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body.product.reviewStatus).toBe("under_review");
+    expect(response.body.product.rejectionReason).toBeNull();
+
+    const updated = await productModel.findById(product._id);
+    expect(updated.reviewStatus).toBe("under_review");
+    expect(updated.rejectionReason).toBeNull();
+    const putPayload = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(putPayload.moderationStatus).toBe("pending");
+  });
+
+  it("returns 403 when updating an already approved product", async () => {
+    const sellerId = new mongoose.Types.ObjectId();
+
+    const product = await productModel.create(
+      buildProductPayload(sellerId, {
+        reviewStatus: "approved",
         reviewEndsAt: new Date(Date.now() - 1000),
       }),
     );

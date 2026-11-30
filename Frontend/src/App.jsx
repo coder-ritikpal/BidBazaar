@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import Navbar from './pages/modules/Navbar'
 import AppRoutes from './routes/Routes.jsx'
 import { ToastContainer, toast } from 'react-toastify';
@@ -15,12 +15,15 @@ let activeGoogleExchange = null;
 const App = () => {
   const theme = useThemeStore((state) => state.theme);
   const checkAuthStatus = useAuthStore((state) => state.checkAuthStatus);
+  const syncFromStorageToken = useAuthStore((state) => state.syncFromStorageToken);
+  const bumpSync = useAuthStore((state) => state.bumpSync);
   const login = useAuthStore((state) => state.login);
   const showGoogleLoginToast = useAuthStore((state) => state.showGoogleLoginToast);
   const clearGoogleLoginToast = useAuthStore((state) => state.clearGoogleLoginToast);
   const navigate = useNavigate();
   const location = useLocation();
   const isAdminPath = location.pathname.startsWith('/admin');
+  const lastBrowserSyncRef = useRef(0);
 
   // Synchronize theme with document and body to prevent white overflow stripes
   useEffect(() => {
@@ -110,6 +113,67 @@ const App = () => {
       checkAuthStatus();
     }
   }, [checkAuthStatus, login, navigate]);
+
+  useEffect(() => {
+    lastBrowserSyncRef.current = Date.now();
+
+    const syncOnBrowserReturn = ({ force = false } = {}) => {
+      const storedToken = localStorage.getItem('token');
+      const currentState = useAuthStore.getState();
+
+      if (storedToken !== currentState.token || (storedToken && !currentState.isLoggedIn)) {
+        lastBrowserSyncRef.current = Date.now();
+        syncFromStorageToken();
+        return;
+      }
+
+      const now = Date.now();
+      if (!force && now - lastBrowserSyncRef.current < 1200) {
+        return;
+      }
+      lastBrowserSyncRef.current = now;
+
+      if (storedToken || currentState.isLoggedIn) {
+        checkAuthStatus({ silent: true, force });
+      }
+      bumpSync();
+    };
+
+    const handleStorage = (event) => {
+      if (event.key === 'token' || event.key === null) {
+        lastBrowserSyncRef.current = Date.now();
+        syncFromStorageToken();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncOnBrowserReturn();
+      }
+    };
+
+    const handleFocus = () => {
+      syncOnBrowserReturn();
+    };
+
+    const handlePageShow = (event) => {
+      if (event.persisted) {
+        syncOnBrowserReturn({ force: true });
+      }
+    };
+
+    window.addEventListener('storage', handleStorage);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('pageshow', handlePageShow);
+
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('pageshow', handlePageShow);
+    };
+  }, [checkAuthStatus, syncFromStorageToken, bumpSync]);
 
   useEffect(() => {
     if (showGoogleLoginToast) {

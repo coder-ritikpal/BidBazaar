@@ -64,6 +64,8 @@ export const formatMaskedBidder = (fullName) => {
 
 export const getAuctionStatus = (auction, now = Date.now()) => {
   if (auction.cancelledAt) return "cancelled";
+  if (auction.moderationStatus === "rejected") return "rejected";
+  if (auction.moderationStatus === "pending") return "under_review";
   if (auction.endAuctionAt && now >= new Date(auction.endAuctionAt).getTime()) {
     return "ended";
   }

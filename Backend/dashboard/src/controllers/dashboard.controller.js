@@ -481,3 +481,97 @@ export const updateUserRoleBFF = async (req, res) => {
     return res.status(error.statusCode || 500).json(toPublicError(error));
   }
 };
+
+// --- Admin Proxies (Inventory Service) ---
+
+export const getAdminProductsBFF = async (req, res) => {
+  try {
+    const url = new URL("/api/products/admin", config.INVENTORY_SERVICE_URL);
+    for (const [key, value] of Object.entries(req.query || {})) {
+      if (value !== undefined && value !== "") {
+        url.searchParams.set(key, value);
+      }
+    }
+
+    const trimmedSearch = typeof req.query?.search === "string" ? req.query.search.trim() : "";
+    if (trimmedSearch) {
+      try {
+        const authSearchUrl = new URL("/api/auth/admin/users", config.AUTH_SERVICE_URL);
+        authSearchUrl.searchParams.set("search", trimmedSearch);
+        authSearchUrl.searchParams.set("limit", "50");
+        const authSearchData = await forwardRequest(req, authSearchUrl);
+        const matchingIds = (authSearchData?.users || [])
+          .map((u) => u.id)
+          .filter(Boolean);
+        if (matchingIds.length > 0) {
+          url.searchParams.set("sellerIds", matchingIds.join(","));
+        }
+      } catch (lookupError) {
+        console.warn("[Dashboard BFF] Admin product seller search skipped:", lookupError.message);
+      }
+    }
+
+    const data = await forwardRequest(req, url);
+    const products = data?.products || [];
+
+    const uniqueSellerIds = [...new Set(products.map((p) => p.sellerId).filter(Boolean).map(String))];
+    if (uniqueSellerIds.length > 0) {
+      try {
+        const sellersUrl = new URL("/api/auth/admin/users", config.AUTH_SERVICE_URL);
+        sellersUrl.searchParams.set("ids", uniqueSellerIds.join(","));
+        sellersUrl.searchParams.set("limit", String(Math.min(100, uniqueSellerIds.length)));
+        const sellersData = await forwardRequest(req, sellersUrl);
+        const sellerMap = new Map(
+          (sellersData?.users || []).map((u) => [
+            String(u.id),
+            { id: u.id, fullName: u.fullName, email: u.email },
+          ]),
+        );
+
+        data.products = products.map((product) => ({
+          ...product,
+          seller: sellerMap.get(String(product.sellerId)) || null,
+        }));
+      } catch (enrichError) {
+        console.warn("[Dashboard BFF] Admin product seller enrichment skipped:", enrichError.message);
+      }
+    }
+
+    return res.status(200).json(data);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json(toPublicError(error));
+  }
+};
+
+export const approveProductBFF = async (req, res) => {
+  try {
+    const { productId } = req.params;
+    const url = new URL(`/api/products/admin/${productId}/approve`, config.INVENTORY_SERVICE_URL);
+    const data = await forwardRequest(req, url);
+    return res.status(200).json(data);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json(toPublicError(error));
+  }
+};
+
+export const rejectProductBFF = async (req, res) => {
+  try {
+    const { productId } = req.params;
+    const url = new URL(`/api/products/admin/${productId}/reject`, config.INVENTORY_SERVICE_URL);
+    const data = await forwardRequest(req, url);
+    return res.status(200).json(data);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json(toPublicError(error));
+  }
+};
+
+export const adminRemoveProductBFF = async (req, res) => {
+  try {
+    const { productId } = req.params;
+    const url = new URL(`/api/products/admin/${productId}`, config.INVENTORY_SERVICE_URL);
+    const data = await forwardRequest(req, url);
+    return res.status(200).json(data);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json(toPublicError(error));
+  }
+};

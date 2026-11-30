@@ -139,4 +139,24 @@ export const adminUpdateUserRole = async (userId, role) => {
   return api.patch(`/dashboard/admin/users/${userId}/role`, { role });
 };
 
+export const adminGetProducts = async ({ page = 1, limit = 15, search = '', status = '', category = '' } = {}) => {
+  return api.get(`/dashboard/admin/products`, {
+    params: { page, limit, search, status, category },
+  });
+};
+
+export const adminApproveProduct = async (productId) => {
+  return api.patch(`/dashboard/admin/products/${productId}/approve`);
+};
+
+export const adminRejectProduct = async (productId, reason) => {
+  return api.patch(`/dashboard/admin/products/${productId}/reject`, { reason });
+};
+
+export const adminRemoveProduct = async (productId, { reason, permanent = false } = {}) => {
+  return api.delete(`/dashboard/admin/products/${productId}`, {
+    data: { reason, permanent },
+  });
+};
+
 // Add other API functions as you create them

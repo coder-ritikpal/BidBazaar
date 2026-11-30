@@ -229,9 +229,9 @@ const StartSellingPage = () => {
     }
 
     const startTime = existingProduct.startAuctionAt ? new Date(existingProduct.startAuctionAt) : null;
-    // If the product is editable, its auction has not started.
-    // It should be treated as "scheduled for later" to preserve its start time in the form.
-    const isScheduledLater = existingProduct.canEdit;
+    const isScheduledLater = existingProduct.startOption
+      ? existingProduct.startOption === 'later'
+      : false;
 
     const formattedStartTime = isScheduledLater && startTime
         ? new Date(startTime.getTime() - startTime.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
@@ -242,7 +242,7 @@ const StartSellingPage = () => {
       description: existingProduct.description || '',
       category: existingProduct.category || '',
       price: existingProduct.price?.toString() || '',
-      startOption: isScheduledLater ? 'later' : 'now', // If not editable, it's live/ended, so default to 'now' view.
+      startOption: isScheduledLater ? 'later' : 'now',
       startAuctionAt: formattedStartTime,
       auctionDuration: existingProduct.auctionDuration?.toString() || '7',
       auctionDurationUnit: existingProduct.auctionDurationUnit || 'days',
@@ -293,9 +293,9 @@ const StartSellingPage = () => {
       if (!formData.startAuctionAt) {
         newErrors.startAuctionAt = 'Start time is required when scheduling later.';
       } else {
-        // Only validate against 'now' if the user has changed the start time or if it's a new product.
         const isStartTimeChanged = formData.startAuctionAt !== originalStartAuctionAt;
-        if (!editProductId || isStartTimeChanged) {
+        const isResubmittingRejected = existingProduct?.reviewStatus === 'rejected';
+        if (!editProductId || isStartTimeChanged || isResubmittingRejected) {
           const scheduledTime = new Date(formData.startAuctionAt).getTime();
           if (scheduledTime <= Date.now()) {
             newErrors.startAuctionAt = 'Scheduled start time must be in the future.';
@@ -352,14 +352,19 @@ const StartSellingPage = () => {
       });
 
       if (editProductId) {
+        const wasRejected = existingProduct?.reviewStatus === 'rejected';
         await updateProduct(editProductId, uploadData);
-        toast.success('Your item has been updated successfully!');
+        toast.success(
+          wasRejected
+            ? 'Your item has been updated and resubmitted for admin approval!'
+            : 'Your item has been updated successfully!',
+        );
         setSearchParams({});
         navigate('/listed-items');
       } else {
         await createProduct(uploadData);
-        toast.success('Your item has been listed successfully!');
-        navigate('/');
+        toast.success('Your item has been listed and is now under admin review!');
+        navigate('/listed-items');
       }
 
       resetFormAndPreviews();
@@ -390,10 +395,29 @@ const StartSellingPage = () => {
   return (
     <div className={classes.container}>
       <main className={classes.mainContent}>
-        <h1 className={classes.title}>{editProductId ? 'Edit Your Item' : 'List Your Item for Auction'}</h1>
+        <h1 className={classes.title}>
+          {editProductId
+            ? existingProduct?.reviewStatus === 'rejected'
+              ? 'Edit & Resubmit Your Item'
+              : 'Edit Your Item'
+            : 'List Your Item for Auction'}
+        </h1>
         <p className={classes.subtitle}>
-          {editProductId ? 'Update your product before the auction begins.' : 'Fill out the details below to start selling on BidBazaar.'}
+          {editProductId
+            ? existingProduct?.reviewStatus === 'rejected'
+              ? 'Fix the feedback below and save to send your listing back for admin review.'
+              : 'Update your product while it is under admin review.'
+            : 'Fill out the details below to submit your item for admin review.'}
         </p>
+
+        {editProductId && existingProduct?.reviewStatus === 'rejected' && (
+          <div className="mb-6 rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-500 dark:text-rose-300">
+            <p className="font-semibold">Previous Admin Feedback (Rejected)</p>
+            {existingProduct.rejectionReason && (
+              <p className="mt-1">Reason: {existingProduct.rejectionReason}</p>
+            )}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className={classes.form}>
           <div className={classes.formGroup}>
@@ -623,7 +647,11 @@ const StartSellingPage = () => {
           <button type="submit" className={classes.submitButton} disabled={isLoading || creatingProduct || updatingProduct}>
             {isLoading || creatingProduct || updatingProduct
               ? editProductId ? 'Saving Changes...' : 'Listing Item...'
-              : editProductId ? 'Save Changes' : 'List Item'}
+              : editProductId
+                ? existingProduct?.reviewStatus === 'rejected'
+                  ? 'Save & Resubmit for Review'
+                  : 'Save Changes'
+                : 'List Item'}
           </button>
         </form>
       </main>

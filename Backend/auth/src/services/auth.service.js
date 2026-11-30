@@ -290,11 +290,29 @@ const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /**
  * Fetch paginated users for admin management with optional search, role, and status filters.
  */
-export const getAdminUsers = async ({ page = 1, limit = 20, search = "", role = "", status = "" } = {}) => {
+export const getAdminUsers = async ({ page = 1, limit = 20, search = "", role = "", status = "", ids = "" } = {}) => {
   const pageNumber = Math.max(1, Number.parseInt(page, 10) || 1);
   const pageSize = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 20));
 
   const filter = {};
+
+  const rawIds = Array.isArray(ids)
+    ? ids
+    : typeof ids === "string" && ids.trim()
+      ? ids.split(",")
+      : [];
+  if (rawIds.length > 0) {
+    const validIds = rawIds
+      .map((id) => String(id).trim())
+      .filter((id) => mongoose.Types.ObjectId.isValid(id));
+    if (validIds.length === 0) {
+      return {
+        users: [],
+        pagination: { page: pageNumber, limit: pageSize, total: 0, totalPages: 0 },
+      };
+    }
+    filter._id = { $in: validIds };
+  }
 
   const trimmedSearch = typeof search === "string" ? search.trim() : "";
   if (trimmedSearch) {

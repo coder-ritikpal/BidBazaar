@@ -31,6 +31,11 @@ const auctionSchema = new mongoose.Schema({
   brand: { type: String },
   condition: { type: String },
   cancelledAt: { type: Date, default: null },
+  moderationStatus: {
+    type: String,
+    enum: ["pending", "approved", "rejected"],
+    default: "approved",
+  },
   endAuctionAt: { type: Date, default: null }, // To allow manual ending
   orderCreatedAt: { type: Date, default: null },
   deleteAt: { type: Date, default: null },

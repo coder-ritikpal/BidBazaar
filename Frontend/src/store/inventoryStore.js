@@ -10,11 +10,13 @@ import {
 
 const addUiProperties = (product) => {
   if (!product) return null;
+  const reviewStatus = product.reviewStatus || 'under_review';
   return {
     ...product,
+    reviewStatus,
     image: product.image || product.images?.[0]?.url || product.images?.[0]?.thumbnailUrl || null,
     startingBid: product.startingBid || product.price || 0,
-    canEdit: new Date(product.reviewEndsAt).getTime() > Date.now(),
+    canEdit: product.canEdit ?? (reviewStatus === 'under_review' || reviewStatus === 'rejected'),
   };
 };
 
@@ -36,8 +38,11 @@ export const useInventoryStore = create((set) => ({
   loadingSoldItems: false,
   errorSoldItems: null,
   currentEditingProduct: null,
-  fetchListedItems: async (page = 1, limit = 10) => {
-    set({ loadingListedItems: true, errorListedItems: null });
+  fetchListedItems: async (page = 1, limit = 10, options = {}) => {
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      set({ loadingListedItems: true, errorListedItems: null });
+    }
     try {
       const response = await getListedItemsApi(page, limit);
       const products = (response.data?.products || []).map(addUiProperties);
@@ -47,7 +52,7 @@ export const useInventoryStore = create((set) => ({
         total: products.length,
         totalPages: 1,
       };
-      set({ listedItems: products, listedPagination: pagination, loadingListedItems: false });
+      set({ listedItems: products, listedPagination: pagination, loadingListedItems: false, errorListedItems: null });
     } catch (err) {
       console.error('Error fetching listed items:', err);
       if (err.response && err.response.status === 404) {
@@ -55,8 +60,9 @@ export const useInventoryStore = create((set) => ({
           listedItems: [],
           listedPagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
           loadingListedItems: false,
+          errorListedItems: null,
         });
-      } else {
+      } else if (!silent) {
         set({ errorListedItems: 'Failed to load your listed items.', loadingListedItems: false });
       }
     }
@@ -127,8 +133,11 @@ export const useInventoryStore = create((set) => ({
     }
   },
 
-  fetchSoldItems: async (page = 1, limit = 10) => {
-    set({ loadingSoldItems: true, errorSoldItems: null });
+  fetchSoldItems: async (page = 1, limit = 10, options = {}) => {
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      set({ loadingSoldItems: true, errorSoldItems: null });
+    }
     try {
       const response = await getSoldItemsApi(page, limit);
       const orders = response.data.orders || [];
@@ -138,10 +147,12 @@ export const useInventoryStore = create((set) => ({
         total: orders.length,
         totalPages: 1,
       };
-      set({ soldItems: orders, soldPagination: pagination, loadingSoldItems: false });
+      set({ soldItems: orders, soldPagination: pagination, loadingSoldItems: false, errorSoldItems: null });
     } catch (err) {
       const errorMessage = err.response?.data?.message || 'Failed to fetch sold items.';
-      set({ errorSoldItems: errorMessage, loadingSoldItems: false });
+      if (!silent) {
+        set({ errorSoldItems: errorMessage, loadingSoldItems: false });
+      }
     }
   },
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
@@ -26,7 +26,10 @@ import {
   adminGetUsers,
   adminToggleUserBan,
   adminUpdateUserRole,
+  adminGetProducts,
 } from '@/data/api';
+import { formatDate } from '@/lib/auctionStatus';
+import ProductModerationTab from './ProductModerationTab';
 
 const AdminDashboard = () => {
   const { user: currentUser, logout } = useAuthStore();
@@ -50,7 +53,53 @@ const AdminDashboard = () => {
   const [roleModalUser, setRoleModalUser] = useState(null);
   const [submittingAction, setSubmittingAction] = useState(false);
 
+  // Product moderation summary state (for live pending badge & polling alerts)
+  const [productStats, setProductStats] = useState({
+    total: 0,
+    under_review: 0,
+    approved: 0,
+    rejected: 0,
+    overdue: 0,
+  });
+  const previousPendingCountRef = useRef(null);
+
   const isDark = theme === 'dark';
+
+  const handleProductStatsUpdate = useCallback((nextStats) => {
+    if (!nextStats) return;
+    setProductStats(nextStats);
+    previousPendingCountRef.current = nextStats.under_review ?? 0;
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const pollPendingProducts = async () => {
+      try {
+        const response = await adminGetProducts({ page: 1, limit: 1, status: 'under_review' });
+        const nextStats = response.data?.stats;
+        if (!isMounted || !nextStats) return;
+
+        const prevCount = previousPendingCountRef.current;
+        const nextCount = nextStats.under_review ?? 0;
+        if (prevCount !== null && nextCount > prevCount) {
+          const diff = nextCount - prevCount;
+          toast.info(`${diff} new listing${diff > 1 ? 's' : ''} awaiting review in Product Moderation.`);
+        }
+        previousPendingCountRef.current = nextCount;
+        setProductStats(nextStats);
+      } catch {
+        // Silent background poll failure; manual fetch surfaces errors explicitly
+      }
+    };
+
+    pollPendingProducts();
+    const timer = window.setInterval(pollPendingProducts, 30000);
+    return () => {
+      isMounted = false;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   const fetchUsers = useCallback(async (page = 1) => {
     setLoading(true);
@@ -234,16 +283,25 @@ const AdminDashboard = () => {
 
           <button
             onClick={() => setActiveTab('products')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium border transition-all ${
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border transition-all ${
               activeTab === 'products'
-                ? 'bg-purple-600 text-white border-purple-500 shadow-md'
-                : `${cardBg} opacity-75 hover:opacity-100`
+                ? 'bg-purple-600 text-white border-purple-500 shadow-md shadow-purple-500/20'
+                : `${cardBg} hover:border-purple-500/50`
             }`}
           >
             <Package size={16} />
             <span>Product Moderation</span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/20 text-slate-400">
-              Step 2
+            <span
+              className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                productStats.under_review > 0
+                  ? activeTab === 'products'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                  : 'bg-slate-500/20 text-slate-400'
+              }`}
+              title={`${productStats.under_review} pending review`}
+            >
+              {productStats.under_review}
             </span>
           </button>
 
@@ -490,7 +548,7 @@ const AdminDashboard = () => {
                             </td>
 
                             <td className={`py-3.5 px-4 text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                              {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '—'}
+                              {formatDate(u.createdAt) || '—'}
                             </td>
 
                             <td className="py-3.5 px-4">
@@ -575,13 +633,12 @@ const AdminDashboard = () => {
         )}
 
         {activeTab === 'products' && (
-          <div className={`rounded-2xl border p-8 text-center ${cardBg}`}>
-            <Package size={36} className="mx-auto text-purple-400 mb-3" />
-            <h2 className="text-lg font-bold">Product Moderation — Coming Next (Step 2)</h2>
-            <p className={`text-sm mt-1 max-w-md mx-auto ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-              Once we wire the Inventory Service admin endpoints, this tab will list all platform products and let you remove suspicious items.
-            </p>
-          </div>
+          <ProductModerationTab
+            isDark={isDark}
+            cardBg={cardBg}
+            inputBg={inputBg}
+            onStatsUpdate={handleProductStatsUpdate}
+          />
         )}
 
         {activeTab === 'auctions' && (

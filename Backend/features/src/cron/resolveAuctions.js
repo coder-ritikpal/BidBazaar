@@ -12,6 +12,7 @@ const startResolveAuctionsCron = () => {
       const activeAuctions = await auctionModel.find({
         deleteAt: null,
         cancelledAt: null,
+        moderationStatus: { $nin: ['pending', 'rejected'] },
       });
 
       let resolvedCount = 0;

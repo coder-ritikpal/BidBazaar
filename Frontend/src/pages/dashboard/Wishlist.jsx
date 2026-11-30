@@ -1,21 +1,32 @@
-import React, { useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useRef } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useThemeStore } from '@/store/themeStore';
+import { useAuthStore } from '@/store/authStore';
 import { Trash2, ShoppingBag, ArrowRight, RefreshCw } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { Button } from '@/components/ui/button';
 import { getWishlistStyles } from '@/styles/dashboard/wishlistStyles';
 import { useDashboardStore } from '@/store/dashboardStore';
+import { getCardNavigationProps } from '@/lib/cardNavigation';
 
 const Wishlist = () => {
+  const navigate = useNavigate();
   const { theme } = useThemeStore();
   const isDark = theme === 'dark';
   const styles = getWishlistStyles(theme);
   const { wishlist, loadingWishlist: loading, errorWishlist: error, fetchWishlist, removeFromWishlist } = useDashboardStore();
+  const syncTick = useAuthStore((state) => state.syncTick);
+  const lastSyncRef = useRef(syncTick);
 
   useEffect(() => {
     fetchWishlist();
   }, [fetchWishlist]);
+
+  useEffect(() => {
+    if (syncTick === 0 || syncTick === lastSyncRef.current) return;
+    lastSyncRef.current = syncTick;
+    fetchWishlist({ silent: true });
+  }, [syncTick, fetchWishlist]);
 
   const handleRemove = async (auctionId) => {
     try {
@@ -79,8 +90,11 @@ const Wishlist = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            {wishlist.map((item) => (
-              <div key={item._id} className={styles.itemCard}>
+            {wishlist.map((item) => {
+              const auctionId = item._id || item.id;
+              const cardNavProps = getCardNavigationProps(auctionId ? `/auction/${auctionId}` : null, navigate);
+              return (
+              <div key={auctionId} {...cardNavProps} className={`${styles.itemCard} cursor-pointer`}>
                 <div className="relative h-48 overflow-hidden">
                   <img
                     src={item.image || item.images?.[0] || 'https://via.placeholder.com/400x300?text=No+Image'}
@@ -88,8 +102,12 @@ const Wishlist = () => {
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
                   />
                   <button
-                    onClick={() => handleRemove(item._id)}
-                    className="absolute top-2 right-2 p-2 rounded-full bg-black/50 hover:bg-red-500 text-white transition-colors backdrop-blur-sm"
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRemove(auctionId);
+                    }}
+                    className="absolute top-2 right-2 p-2 rounded-full bg-black/50 hover:bg-red-500 text-white transition-colors backdrop-blur-sm z-10"
                     title="Remove from wishlist"
                   >
                     <Trash2 size={16} />
@@ -107,7 +125,7 @@ const Wishlist = () => {
                         Rs {item.currentBid || item.startingBid || item.price || 0}
                       </p>
                     </div>
-                    <Link to={`/auction/${item._id}`}>
+                    <Link to={`/auction/${auctionId}`}>
                       <Button size="sm" variant="outline" className={styles.viewButton}>
                         View
                       </Button>
@@ -115,7 +133,8 @@ const Wishlist = () => {
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

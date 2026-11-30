@@ -1,7 +1,8 @@
 import config from "../config/config.js";
 
-export const REVIEW_WINDOW_MS = (config.REVIEW_WINDOW_MINUTES || 30) * 60 * 1000;
 export const MIN_AUCTION_DURATION_MS = (config.MIN_AUCTION_DURATION_MINUTES || 5) * 60 * 1000;
+export const OVERDUE_REVIEW_MS = 7 * 24 * 60 * 60 * 1000;
+const PENDING_PLACEHOLDER_LEAD_MS = 60 * 1000;
 
 export const toDurationMs = (duration, unit = "days") => {
   const parsedDuration = Number(duration || 0);
@@ -21,44 +22,47 @@ export const getAuctionEndTime = (product) => {
 };
 
 export const getAuctionStatus = (product, now = Date.now()) => {
-  const reviewEndsAtTime = new Date(product.reviewEndsAt).getTime();
+  if (product.reviewStatus === "rejected") return "rejected";
+  if (product.reviewStatus !== "approved") return "under_review";
+
   const startAuctionAtTime = new Date(product.startAuctionAt).getTime();
   const endAuctionAtTime = getAuctionEndTime(product).getTime();
 
   if (now >= endAuctionAtTime) return "ended";
   if (now >= startAuctionAtTime) return "live";
-  if (now >= reviewEndsAtTime) return "upcoming";
-  return "under_review";
+  return "upcoming";
 };
 
-export const toProductResponse = (product) => {
+export const toProductResponse = (product, now = Date.now()) => {
   const productObject = product.toObject ? product.toObject() : product;
+  const reviewStatus = productObject.reviewStatus || "under_review";
+  const submittedAtTime = new Date(
+    productObject.submittedAt || productObject.createdAt || now,
+  ).getTime();
+
   return {
     ...productObject,
-    status: getAuctionStatus(productObject),
+    reviewStatus,
+    canEdit: reviewStatus === "under_review" || reviewStatus === "rejected",
+    isOverdue:
+      reviewStatus === "under_review" &&
+      now - submittedAtTime >= OVERDUE_REVIEW_MS,
+    status: getAuctionStatus(productObject, now),
     endAuctionAt: getAuctionEndTime(productObject),
   };
 };
 
 export const resolveReviewTimeline = ({ startOption, startAuctionAt: requestedStart }) => {
-  const now = Date.now();
-  let startAuctionAt, reviewEndsAt;
-  const minStartTime = now + REVIEW_WINDOW_MS;
+  const placeholderStart = new Date(Date.now() + PENDING_PLACEHOLDER_LEAD_MS);
 
-  if (startOption === "now") {
-    // For 'now', the review window is a fixed duration from creation.
-    // The auction starts right after.
-    startAuctionAt = new Date(minStartTime);
-  } else {
-    // For 'later', the auction starts at the user's requested time,
-    // but no earlier than the end of the minimum review window.
-    const requestedStartTime = new Date(requestedStart).getTime();
-    startAuctionAt = new Date(Math.max(requestedStartTime, minStartTime));
+  if (startOption === "later" && requestedStart) {
+    const requestedDate = new Date(requestedStart);
+    const reviewEndsAt = new Date(
+      Math.min(requestedDate.getTime(), placeholderStart.getTime()),
+    );
+    return { reviewEndsAt, startAuctionAt: requestedDate };
   }
 
-  // The review/editable period always ends when the auction is set to start.
-  reviewEndsAt = startAuctionAt;
-
-  return { reviewEndsAt, startAuctionAt };
+  return { reviewEndsAt: placeholderStart, startAuctionAt: placeholderStart };
 };
 

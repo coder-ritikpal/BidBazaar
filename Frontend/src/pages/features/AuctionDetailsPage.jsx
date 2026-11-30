@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { useThemeStore } from '@/store/themeStore';
@@ -43,7 +43,8 @@ const AuctionDetailsPage = () => {
   const navigate = useNavigate();
   const { theme } = useThemeStore();
   const classes = getAuctionDetailsPageClasses(theme);
-  const { isLoggedIn, user } = useAuthStore();
+  const { isLoggedIn, user, syncTick } = useAuthStore();
+  const lastSyncRef = useRef(syncTick);
 
   const [auction, setAuction] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -76,9 +77,11 @@ const AuctionDetailsPage = () => {
     }
   }, [auctionId]);
 
-  const fetchBids = useCallback(async () => {
+  const fetchBids = useCallback(async ({ silent = false } = {}) => {
     if (!auctionId) return;
-    setLoadingBids(true);
+    if (!silent) {
+      setLoadingBids(true);
+    }
     try {
       const response = await getAuctionBids(auctionId, bidPage);
       setBids(response.data.bids || []);
@@ -87,7 +90,9 @@ const AuctionDetailsPage = () => {
       // Don't show a toast for this, as it's not critical for page load.
       console.error('Failed to load bid history.', err);
     } finally {
-      setLoadingBids(false);
+      if (!silent) {
+        setLoadingBids(false);
+      }
     }
   }, [auctionId, bidPage]);
 
@@ -101,6 +106,13 @@ const AuctionDetailsPage = () => {
     fetchAuction();
     fetchBids();
   }, [fetchAuction, fetchBids]);
+
+  useEffect(() => {
+    if (syncTick === 0 || syncTick === lastSyncRef.current) return;
+    lastSyncRef.current = syncTick;
+    fetchAuction();
+    fetchBids({ silent: true });
+  }, [syncTick, fetchAuction, fetchBids]);
 
   useEffect(() => {
     if (!auctionId || !SOCKET_URL) return;
@@ -162,6 +174,21 @@ const AuctionDetailsPage = () => {
             }
           })
           .catch((err) => console.error('Failed to refresh bid history after a new bid.', err));
+      }
+    });
+
+    socket.on('auction_cancelled', (data) => {
+      if (data && String(data.auctionId) === sanitizedAuctionId) {
+        setAuction((prevAuction) =>
+          prevAuction
+            ? {
+                ...prevAuction,
+                status: 'cancelled',
+                cancelledAt: new Date().toISOString(),
+              }
+            : prevAuction,
+        );
+        toast.error(data.reason ? `Auction removed: ${data.reason}` : 'This auction has been cancelled.');
       }
     });
 
@@ -274,6 +301,7 @@ const AuctionDetailsPage = () => {
   }, [auction]);
 
   const currentUserId = String(user?._id || user?.id || '');
+  const isAdmin = user?.role === 'admin';
   const isHighestBidder = Boolean(
     isLoggedIn && currentUserId && bids.length > 0 && bids[0].isSelf
   );
@@ -383,7 +411,11 @@ const AuctionDetailsPage = () => {
             <div className={classes.statusTimeWrapper}>
               <span
                 className={`${classes.statusBadge} ${classes[`status${auction.status}`]}`}
-                style={auction.status === 'ended' ? { backgroundColor: '#ef4444', color: 'white' } : {}}
+                style={
+                  auction.status === 'ended' || auction.status === 'cancelled'
+                    ? { backgroundColor: '#ef4444', color: 'white' }
+                    : {}
+                }
               >
                 {auction.status}
               </span>
@@ -410,7 +442,7 @@ const AuctionDetailsPage = () => {
               </div>
             </div>
 
-            {auction.status === 'live' && !isOwner && (
+            {auction.status === 'live' && !isOwner && !isAdmin && (
               <>
                 {isHighestBidder && (
                   <div className="mb-3 px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-sm font-semibold flex items-center shadow-[0_0_15px_rgba(16,185,129,0.15)]">
@@ -443,6 +475,13 @@ const AuctionDetailsPage = () => {
               </>
             )}
 
+            {auction.status === 'live' && !isOwner && isAdmin && (
+              <div className={classes.ownerMessage}>
+                <Info size={18} className="mr-2" />
+                Administrators cannot place bids on auctions.
+              </div>
+            )}
+
             {auction.status === 'live' && isOwner && (
               <div className={classes.ownerMessage}>
                 <Info size={18} className="mr-2" />
@@ -452,7 +491,15 @@ const AuctionDetailsPage = () => {
 
             {auction.status === 'upcoming' && (
               <div className={classes.upcomingMessage}>
-                Bidding will start soon. Add to your wishlist to get notified!
+                {isAdmin
+                  ? 'This auction is scheduled and not yet live.'
+                  : 'Bidding will start soon. Add to your wishlist to get notified!'}
+              </div>
+            )}
+
+            {auction.status === 'cancelled' && (
+              <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-400">
+                This auction was cancelled and is no longer accepting bids.
               </div>
             )}
 

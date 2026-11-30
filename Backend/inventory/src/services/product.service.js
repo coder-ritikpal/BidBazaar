@@ -1,36 +1,31 @@
+import mongoose from "mongoose";
 import productModel from "../models/product.model.js";
 import { uploadProductImages, deleteProductImages } from "./imagekit.service.js";
 import {
   createAuctionForProduct,
   updateAuctionForProduct,
   deleteAuctionForProduct,
+  moderateAuctionForProduct,
 } from "./auction.service.js";
 import { publishToQueue } from "../broker/rabbit.js";
 import config from "../config/config.js";
+import { PRODUCT_CATEGORIES } from "../constants/product.constants.js";
 import {
-  REVIEW_WINDOW_MS,
   MIN_AUCTION_DURATION_MS,
+  OVERDUE_REVIEW_MS,
   toDurationMs,
   toProductResponse,
   resolveReviewTimeline,
 } from "../utils/product.utils.js";
 
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /**
- * Fetch all products, automatically approving reviews that have ended.
+ * Fetch all products (no automatic timer approval).
  */
 export const getProducts = async ({ page = 1, limit = 10 } = {}) => {
   const pageNumber = Math.max(1, Number.parseInt(page, 10) || 1);
   const pageSize = Math.min(100, Math.max(10, Number.parseInt(limit, 10) || 10));
-
-  await productModel.updateMany(
-    {
-      reviewStatus: "under_review",
-      reviewEndsAt: { $lte: new Date() },
-    },
-    {
-      $set: { reviewStatus: "approved" },
-    },
-  );
 
   const [products, total] = await Promise.all([
     productModel
@@ -43,7 +38,7 @@ export const getProducts = async ({ page = 1, limit = 10 } = {}) => {
   ]);
 
   return {
-    products: products.map(toProductResponse),
+    products: products.map((product) => toProductResponse(product)),
     pagination: {
       page: pageNumber,
       limit: pageSize,
@@ -66,17 +61,6 @@ export const getSellerProducts = async (sellerId, { page = 1, limit = 10 } = {})
   const pageNumber = Math.max(1, Number.parseInt(page, 10) || 1);
   const pageSize = Math.min(100, Math.max(10, Number.parseInt(limit, 10) || 10));
 
-  await productModel.updateMany(
-    {
-      sellerId,
-      reviewStatus: "under_review",
-      reviewEndsAt: { $lte: new Date() },
-    },
-    {
-      $set: { reviewStatus: "approved" },
-    },
-  );
-
   const filter = { sellerId };
   const [products, total] = await Promise.all([
     productModel
@@ -89,7 +73,7 @@ export const getSellerProducts = async (sellerId, { page = 1, limit = 10 } = {})
   ]);
 
   return {
-    products: products.map(toProductResponse),
+    products: products.map((product) => toProductResponse(product)),
     pagination: {
       page: pageNumber,
       limit: pageSize,
@@ -120,14 +104,6 @@ export const getProductById = async (productId, sellerId) => {
     throw error;
   }
 
-  if (
-    product.reviewStatus === "under_review" &&
-    product.reviewEndsAt.getTime() <= Date.now()
-  ) {
-    product.reviewStatus = "approved";
-    await product.save();
-  }
-
   return toProductResponse(product);
 };
 
@@ -155,8 +131,9 @@ export const createProduct = async ({ sellerId, body, files }) => {
     }
   }
 
+  const resolvedStartOption = body.startOption === "later" ? "later" : "now";
   const { reviewEndsAt, startAuctionAt } = resolveReviewTimeline({
-    startOption: body.startOption,
+    startOption: resolvedStartOption,
     startAuctionAt: body.startAuctionAt,
   });
 
@@ -193,10 +170,12 @@ export const createProduct = async ({ sellerId, body, files }) => {
     condition: body.condition,
     reviewStatus: "under_review",
     reviewEndsAt,
+    startOption: resolvedStartOption,
     startAuctionAt,
     auctionDuration: Number(body.auctionDuration),
     auctionDurationUnit: body.auctionDurationUnit,
     sellerId,
+    submittedAt: new Date(),
     images,
   });
 
@@ -256,14 +235,15 @@ export const updateProduct = async ({ productId, sellerId, body, files }) => {
     throw error;
   }
 
-  if (new Date().getTime() >= new Date(product.reviewEndsAt).getTime()) {
+  if (product.reviewStatus === "approved") {
     const error = new Error(
-      "This item can no longer be modified as its review period has ended.",
+      "Approved items can no longer be modified.",
     );
     error.statusCode = 403;
     throw error;
   }
 
+  const wasRejected = product.reviewStatus === "rejected";
   const updateData = {};
   const updatableFields = [
     "title",
@@ -309,29 +289,15 @@ export const updateProduct = async ({ productId, sellerId, body, files }) => {
     throw error;
   }
 
-  let shouldRecalculateReview = false;
-  const newStartOption = body.startOption;
-  const newStartAuctionAt = body.startAuctionAt;
+  const currentStartOption = product.startOption || "now";
+  const nextStartOption = body.startOption || currentStartOption;
 
-  if (newStartOption) {
-    const wasStartNow =
-      product.startAuctionAt.getTime() - product.createdAt.getTime() <=
-      REVIEW_WINDOW_MS + 2000;
-    const originalStartOption = wasStartNow ? "now" : "later";
-
-    if (newStartOption !== originalStartOption) {
-      shouldRecalculateReview = true;
-    } else if (newStartOption === "later" && newStartAuctionAt) {
-      const newTime = new Date(newStartAuctionAt).getTime();
-      const oldTime = new Date(product.startAuctionAt).getTime();
-      if (Math.floor(newTime / 60000) !== Math.floor(oldTime / 60000)) {
-        shouldRecalculateReview = true;
-      }
-    }
+  if (body.startOption !== undefined) {
+    updateData.startOption = nextStartOption === "later" ? "later" : "now";
   }
 
-  if (shouldRecalculateReview) {
-    if (body.startOption === "later") {
+  if (nextStartOption === "later") {
+    if (body.startAuctionAt !== undefined) {
       if (!body.startAuctionAt) {
         const error = new Error("Start time is required when scheduling for later.");
         error.statusCode = 400;
@@ -342,15 +308,42 @@ export const updateProduct = async ({ productId, sellerId, body, files }) => {
         error.statusCode = 400;
         throw error;
       }
+      const { reviewEndsAt, startAuctionAt } = resolveReviewTimeline({
+        startOption: "later",
+        startAuctionAt: body.startAuctionAt,
+      });
+      updateData.reviewEndsAt = reviewEndsAt;
+      updateData.startAuctionAt = startAuctionAt;
+    } else if (currentStartOption !== "later") {
+      const error = new Error("Start time is required when scheduling for later.");
+      error.statusCode = 400;
+      throw error;
+    } else if (
+      wasRejected &&
+      new Date(product.startAuctionAt).getTime() <= Date.now()
+    ) {
+      const error = new Error(
+        "Scheduled start time has passed. Please select a future time or switch to Start now.",
+      );
+      error.statusCode = 400;
+      throw error;
+    } else if (new Date(product.reviewEndsAt).getTime() <= Date.now()) {
+      const { reviewEndsAt } = resolveReviewTimeline({
+        startOption: "later",
+        startAuctionAt: product.startAuctionAt,
+      });
+      updateData.reviewEndsAt = reviewEndsAt;
     }
-
+  } else if (
+    body.startOption === "now" ||
+    wasRejected ||
+    new Date(product.reviewEndsAt).getTime() <= Date.now()
+  ) {
     const { reviewEndsAt, startAuctionAt } = resolveReviewTimeline({
-      startOption: body.startOption,
-      startAuctionAt: body.startAuctionAt,
+      startOption: "now",
     });
     updateData.reviewEndsAt = reviewEndsAt;
     updateData.startAuctionAt = startAuctionAt;
-    updateData.reviewStatus = "under_review";
   }
 
   if (files?.length) {
@@ -361,6 +354,14 @@ export const updateProduct = async ({ productId, sellerId, body, files }) => {
     const error = new Error("No valid fields provided for update");
     error.statusCode = 400;
     throw error;
+  }
+
+  if (wasRejected) {
+    updateData.reviewStatus = "under_review";
+    updateData.rejectionReason = null;
+    updateData.moderatedBy = null;
+    updateData.moderatedAt = null;
+    updateData.submittedAt = new Date();
   }
 
   product.set(updateData);
@@ -407,15 +408,26 @@ export const deleteProduct = async ({ productId, sellerId }) => {
     throw error;
   }
 
-  if (new Date().getTime() >= new Date(product.reviewEndsAt).getTime()) {
+  if (product.reviewStatus === "approved") {
     const error = new Error(
-      "This item can no longer be deleted as its review period has ended.",
+      "Approved items can no longer be deleted.",
     );
     error.statusCode = 403;
     throw error;
   }
 
   await product.deleteOne();
+
+  if (typeof deleteProductImages === "function") {
+    try {
+      await deleteProductImages(product.images);
+    } catch (deleteError) {
+      console.error(
+        `Inventory Service: Failed to delete images for product ${product._id}:`,
+        deleteError.message,
+      );
+    }
+  }
 
   if (product.auctionId) {
     try {
@@ -436,5 +448,368 @@ export const deleteProduct = async ({ productId, sellerId }) => {
   );
 
   return true;
+};
+
+/**
+ * Fetch paginated products for admin moderation with global counts, search, and filters.
+ * Prioritizes under_review listings oldest-first so waiting items are handled first.
+ */
+export const getAdminProducts = async ({
+  page = 1,
+  limit = 15,
+  search = "",
+  status = "",
+  category = "",
+  sellerIds = "",
+} = {}) => {
+  const pageNumber = Math.max(1, Number.parseInt(page, 10) || 1);
+  const pageSize = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 15));
+
+  const filter = {};
+  if (status === "under_review" || status === "approved" || status === "rejected") {
+    filter.reviewStatus = status;
+  }
+
+  if (category && PRODUCT_CATEGORIES.includes(category)) {
+    filter.category = category;
+  }
+
+  const parsedSellerIds = (
+    Array.isArray(sellerIds)
+      ? sellerIds
+      : typeof sellerIds === "string" && sellerIds.trim()
+        ? sellerIds.split(",")
+        : []
+  )
+    .map((id) => String(id).trim())
+    .filter((id) => mongoose.Types.ObjectId.isValid(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
+
+  const trimmedSearch = typeof search === "string" ? search.trim() : "";
+  if (trimmedSearch || parsedSellerIds.length > 0) {
+    const orConditions = [];
+    if (trimmedSearch) {
+      const regex = new RegExp(escapeRegex(trimmedSearch), "i");
+      orConditions.push(
+        { title: regex },
+        { description: regex },
+        { brand: regex },
+        { category: regex },
+      );
+    }
+    if (parsedSellerIds.length > 0) {
+      orConditions.push({ sellerId: { $in: parsedSellerIds } });
+    }
+    filter.$or = orConditions;
+  }
+
+  const overdueThreshold = new Date(Date.now() - OVERDUE_REVIEW_MS);
+
+  const productsQuery =
+    status === "under_review"
+      ? productModel
+          .find(filter)
+          .sort({ submittedAt: 1, createdAt: 1, _id: 1 })
+          .skip((pageNumber - 1) * pageSize)
+          .limit(pageSize)
+          .lean()
+      : status === "approved" || status === "rejected"
+        ? productModel
+            .find(filter)
+            .sort({ moderatedAt: -1, createdAt: -1, _id: -1 })
+            .skip((pageNumber - 1) * pageSize)
+            .limit(pageSize)
+            .lean()
+        : productModel.aggregate([
+            { $match: filter },
+            {
+              $addFields: {
+                _queuePriority: {
+                  $cond: [{ $eq: ["$reviewStatus", "under_review"] }, 0, 1],
+                },
+                _sortWaitingAt: { $ifNull: ["$submittedAt", "$createdAt"] },
+                _sortDoneAt: { $ifNull: ["$moderatedAt", "$createdAt"] },
+              },
+            },
+            {
+              $addFields: {
+                _sortPrimary: {
+                  $cond: [{ $eq: ["$_queuePriority", 0] }, "$_sortWaitingAt", null],
+                },
+                _sortSecondary: {
+                  $cond: [{ $eq: ["$_queuePriority", 1] }, "$_sortDoneAt", null],
+                },
+              },
+            },
+            {
+              $sort: {
+                _queuePriority: 1,
+                _sortPrimary: 1,
+                _sortSecondary: -1,
+                _id: -1,
+              },
+            },
+            { $skip: (pageNumber - 1) * pageSize },
+            { $limit: pageSize },
+            {
+              $project: {
+                _queuePriority: 0,
+                _sortWaitingAt: 0,
+                _sortDoneAt: 0,
+                _sortPrimary: 0,
+                _sortSecondary: 0,
+              },
+            },
+          ]);
+
+  const [products, total, totalAll, pendingCount, approvedCount, rejectedCount, overdueCount] =
+    await Promise.all([
+      productsQuery,
+      productModel.countDocuments(filter),
+      productModel.countDocuments({}),
+      productModel.countDocuments({ reviewStatus: "under_review" }),
+      productModel.countDocuments({ reviewStatus: "approved" }),
+      productModel.countDocuments({ reviewStatus: "rejected" }),
+      productModel.countDocuments({
+        reviewStatus: "under_review",
+        $or: [
+          { submittedAt: { $lte: overdueThreshold } },
+          { submittedAt: null, createdAt: { $lte: overdueThreshold } },
+        ],
+      }),
+    ]);
+
+  return {
+    products: products.map((product) => toProductResponse(product)),
+    stats: {
+      total: totalAll,
+      under_review: pendingCount,
+      approved: approvedCount,
+      rejected: rejectedCount,
+      overdue: overdueCount,
+    },
+    pagination: {
+      page: pageNumber,
+      limit: pageSize,
+      total,
+      totalPages: Math.ceil(total / pageSize),
+    },
+  };
+};
+
+/**
+ * Approve a product listing so its auction becomes publicly visible / live.
+ */
+export const approveProduct = async ({ productId, adminId }) => {
+  if (!mongoose.Types.ObjectId.isValid(productId)) {
+    const error = new Error("Invalid product ID format.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const product = await productModel.findById(productId);
+  if (!product) {
+    const error = new Error("Product not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (product.reviewStatus === "approved") {
+    const error = new Error("Product is already approved.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const now = new Date();
+  const existingStartTime = product.startAuctionAt
+    ? new Date(product.startAuctionAt).getTime()
+    : 0;
+  const nextStartAuctionAt =
+    product.startOption === "later" && existingStartTime > now.getTime()
+      ? new Date(existingStartTime)
+      : now;
+  const nextReviewEndsAt = nextStartAuctionAt;
+
+  try {
+    if (product.auctionId) {
+      await moderateAuctionForProduct(
+        product.auctionId,
+        {
+          moderationStatus: "approved",
+          startAuctionAt: nextStartAuctionAt,
+          reviewEndsAt: nextReviewEndsAt,
+          cancelledAt: null,
+        },
+        adminId || product.sellerId,
+      );
+    } else {
+      const auctionPayload = {
+        ...product.toObject(),
+        reviewStatus: "approved",
+        startAuctionAt: nextStartAuctionAt,
+        reviewEndsAt: nextReviewEndsAt,
+      };
+      const auctionResponse = await createAuctionForProduct(auctionPayload);
+      product.auctionId = auctionResponse.auction?._id;
+    }
+  } catch (auctionError) {
+    const error = new Error(
+      auctionError.message || "Failed to activate linked auction during approval.",
+    );
+    error.statusCode = auctionError.status && auctionError.status < 500 ? auctionError.status : 502;
+    throw error;
+  }
+
+  product.reviewStatus = "approved";
+  product.startAuctionAt = nextStartAuctionAt;
+  product.reviewEndsAt = nextReviewEndsAt;
+  product.rejectionReason = null;
+  product.moderatedBy = adminId || null;
+  product.moderatedAt = now;
+  await product.save();
+
+  return toProductResponse(product);
+};
+
+/**
+ * Reject a pending product listing with a reason so the seller can modify and resubmit.
+ */
+export const rejectProduct = async ({ productId, adminId, reason }) => {
+  if (!mongoose.Types.ObjectId.isValid(productId)) {
+    const error = new Error("Invalid product ID format.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const trimmedReason = typeof reason === "string" ? reason.trim() : "";
+  if (!trimmedReason) {
+    const error = new Error("Rejection reason is required.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const product = await productModel.findById(productId);
+  if (!product) {
+    const error = new Error("Product not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (product.reviewStatus === "approved") {
+    const error = new Error(
+      "Approved products must be taken down using the remove action.",
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (product.auctionId) {
+    try {
+      await moderateAuctionForProduct(
+        product.auctionId,
+        { moderationStatus: "rejected" },
+        adminId || product.sellerId,
+      );
+    } catch (auctionError) {
+      if (auctionError.status !== 404) {
+        const error = new Error(
+          auctionError.message || "Failed to update linked auction status.",
+        );
+        error.statusCode = auctionError.status && auctionError.status < 500 ? auctionError.status : 502;
+        throw error;
+      }
+    }
+  }
+
+  product.reviewStatus = "rejected";
+  product.rejectionReason = trimmedReason;
+  product.moderatedBy = adminId || null;
+  product.moderatedAt = new Date();
+  await product.save();
+
+  return toProductResponse(product);
+};
+
+/**
+ * Force-remove an approved/live suspicious listing (cancels its auction) or permanently delete a listing.
+ */
+export const adminRemoveProduct = async ({
+  productId,
+  adminId,
+  reason,
+  permanent = false,
+}) => {
+  if (!mongoose.Types.ObjectId.isValid(productId)) {
+    const error = new Error("Invalid product ID format.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const trimmedReason = typeof reason === "string" ? reason.trim() : "";
+  if (!permanent && !trimmedReason) {
+    const error = new Error("Removal reason is required.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const product = await productModel.findById(productId);
+  if (!product) {
+    const error = new Error("Product not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (product.auctionId) {
+    try {
+      if (permanent && product.reviewStatus !== "approved") {
+        await deleteAuctionForProduct(
+          product.auctionId,
+          adminId || product.sellerId,
+        );
+      } else {
+        await moderateAuctionForProduct(
+          product.auctionId,
+          {
+            moderationStatus: "rejected",
+            forceCancel: true,
+            reason: trimmedReason || "Removed by administrator",
+          },
+          adminId || product.sellerId,
+        );
+      }
+    } catch (auctionError) {
+      if (auctionError.status !== 404) {
+        const error = new Error(
+          auctionError.message || "Failed to cancel linked auction.",
+        );
+        error.statusCode = auctionError.status && auctionError.status < 500 ? auctionError.status : 502;
+        throw error;
+      }
+    }
+  }
+
+  if (permanent) {
+    if (typeof deleteProductImages === "function") {
+      try {
+        await deleteProductImages(product.images);
+      } catch (deleteError) {
+        console.error(
+          `Inventory Service: Failed to delete images for product ${product._id}:`,
+          deleteError.message,
+        );
+      }
+    }
+    await product.deleteOne();
+    return { deleted: true, productId };
+  }
+
+  product.reviewStatus = "rejected";
+  product.rejectionReason = trimmedReason;
+  product.moderatedBy = adminId || null;
+  product.moderatedAt = new Date();
+  product.auctionId = null;
+  await product.save();
+
+  return { deleted: false, product: toProductResponse(product) };
 };
 
