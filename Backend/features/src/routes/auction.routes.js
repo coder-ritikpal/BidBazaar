@@ -5,6 +5,7 @@ import {
   getAuctions,
   updateAuction,
   deleteAuction,
+  moderateAuction,
   auctionBid,
   getBidsForAuction,
   endAuction,
@@ -32,7 +33,8 @@ router.post("/:auctionId/end", authMiddleware, endAuction);
 router.post("/:auctionId/cancel", authMiddleware, cancelAuction);
 
 // Generic auction routes
-router.get("/:auctionId", getAuctionById);
+router.patch("/:auctionId/moderate", internalAuthMiddleware, moderateAuction);
+router.get("/:auctionId", optionalAuthMiddleware, getAuctionById);
 router.put("/:auctionId", internalAuthMiddleware, updateAuction);
 router.delete("/:auctionId", internalAuthMiddleware, deleteAuction);
 

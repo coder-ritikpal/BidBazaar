@@ -265,4 +265,33 @@ describe("Auth - Admin Role, Ban & User Management", () => {
     const decoded = jwt.verify(meRes.body.token, config.JWT_SECRET);
     expect(decoded.role).toBe("admin");
   });
+
+  it("supports batch filtering admin users by comma-separated ids", async () => {
+    const rootAdmin = await createUser({
+      firstName: "Root",
+      lastName: "Admin",
+      email: "root@example.com",
+      role: "admin",
+    });
+    const sellerOne = await createUser({
+      firstName: "Seller",
+      lastName: "One",
+      email: "s1@example.com",
+    });
+    await createUser({
+      firstName: "Seller",
+      lastName: "Two",
+      email: "s2@example.com",
+    });
+
+    const token = signTokenFor(rootAdmin);
+    const res = await request(app)
+      .get("/api/auth/admin/users")
+      .query({ ids: sellerOne._id.toString() })
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.users).toHaveLength(1);
+    expect(res.body.users[0].email).toBe("s1@example.com");
+  });
 });

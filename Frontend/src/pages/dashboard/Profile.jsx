@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuthStore } from '@/store/authStore';
 import { useThemeStore } from '@/store/themeStore';
 import { User, Phone, MapPin, Edit, Save, X, Mail } from 'lucide-react'; // Added Mail icon
@@ -6,7 +6,7 @@ import { getProfileStyles } from '@/styles/dashboard/profileStyles';
 import { toast } from 'react-toastify';
 
 const Profile = () => {
-  const { user, updateProfile, loading } = useAuthStore();
+  const { user, updateProfile, loading, checkAuthStatus, syncTick } = useAuthStore();
   const { theme } = useThemeStore();
   const styles = getProfileStyles(theme);
   const [isEditing, setIsEditing] = useState(false);
@@ -21,13 +21,23 @@ const Profile = () => {
     country: '',
   });
   const [phoneError, setPhoneError] = useState(''); // State for phone number validation error
+  const lastSyncRef = useRef(syncTick);
 
   const email = user?.email || 'No email provided';
 
   useEffect(() => {
-    // Initialize formData with current user data when component mounts or user data changes
-    // Also re-initialize if isEditing state changes to ensure fresh data
-    if (!user) return;
+    checkAuthStatus({ silent: true });
+  }, [checkAuthStatus]);
+
+  useEffect(() => {
+    if (syncTick === 0 || syncTick === lastSyncRef.current) return;
+    lastSyncRef.current = syncTick;
+    checkAuthStatus({ silent: true });
+  }, [syncTick, checkAuthStatus]);
+
+  useEffect(() => {
+    // Initialize formData with current user data when viewing profile or switching out of edit mode
+    if (!user || isEditing) return;
 
     setFormData({
       firstName: user.fullName?.firstName || '', // Use optional chaining for robustness

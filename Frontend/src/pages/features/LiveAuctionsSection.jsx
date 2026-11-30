@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useThemeStore } from '@/store/themeStore';
 import { getLiveAuctionsSectionStyles } from '@/styles/features/liveAuctionsSectionStyles'; // Corrected import
@@ -24,8 +24,9 @@ const LiveAuctionsSection = ({ selectedCategory }) => {
   const [now, setNow] = useState(Date.now());
   const [displayAuctions, setDisplayAuctions] = useState([]);
   const navigate = useNavigate();
-  const { isLoggedIn, user } = useAuthStore();
+  const { isLoggedIn, user, syncTick } = useAuthStore();
   const isAdmin = user?.role === 'admin';
+  const lastSyncRef = useRef(syncTick);
 
   const { wishlist, fetchWishlist, addToWishlist, removeFromWishlist } = useDashboardStore();
   const wishlistIds = useMemo(() => new Set((wishlist || []).map((item) => String(item._id))), [wishlist]);
@@ -33,6 +34,15 @@ const LiveAuctionsSection = ({ selectedCategory }) => {
   useEffect(() => {
     fetchAllAuctions();
   }, [fetchAllAuctions]);
+
+  useEffect(() => {
+    if (syncTick === 0 || syncTick === lastSyncRef.current) return;
+    lastSyncRef.current = syncTick;
+    fetchAllAuctions(1, { silent: true });
+    if (isLoggedIn && !isAdmin) {
+      fetchWishlist({ silent: true });
+    }
+  }, [syncTick, isLoggedIn, isAdmin, fetchAllAuctions, fetchWishlist]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -170,7 +180,7 @@ const LiveAuctionsSection = ({ selectedCategory }) => {
         <div className={classes.auctionGrid}>
           {displayedFeaturedAuctions.map((auction) => {
             const auctionId = auction.id || auction._id;
-            const isWishlisted = wishlistIds.has(auctionId);
+            const isWishlisted = wishlistIds.has(String(auctionId));
             return (
               <Link to={`/auction/${auctionId}`} key={auctionId} className={`${classes.auctionCard} relative group`}>
                 <span className={getStatusBadgeClasses(auction.status)}>

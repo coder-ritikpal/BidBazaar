@@ -270,6 +270,16 @@ describe("auctionBid", () => {
     });
   });
 
+  it("should reject bids from admin accounts with 403", async () => {
+    req.user.role = "admin";
+    await auctionBid(req, res);
+    expect(findByIdMock).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith({
+      message: "Administrators cannot place bids on auctions.",
+    });
+  });
+
   it("should return 500 on database error", async () => {
     findByIdMock.mockRejectedValue(new Error("DB Error"));
     await auctionBid(req, res);

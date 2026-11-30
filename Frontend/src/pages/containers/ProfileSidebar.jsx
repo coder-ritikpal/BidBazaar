@@ -24,10 +24,17 @@ import { getProfileSidebarClasses } from '@/styles/containers/profileSidebarStyl
 export const ProfileSidebar = ({ isProfileSidebarOpen, setIsProfileSidebarOpen }) => {
   const { user, logout } = useAuthStore();
   const { theme, toggleTheme } = useThemeStore();
-  const { wishlist } = useDashboardStore();
-  const { myOrders } = useCartStore();
+  const { wishlist, fetchWishlist } = useDashboardStore();
+  const { myOrders, fetchMyOrders } = useCartStore();
   const location = useLocation();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (isProfileSidebarOpen && user && user.role !== 'admin') {
+      fetchWishlist({ silent: true });
+      fetchMyOrders(1, 10, { silent: true });
+    }
+  }, [isProfileSidebarOpen, user, fetchWishlist, fetchMyOrders]);
 
   // Close on Escape key press
   useEffect(() => {

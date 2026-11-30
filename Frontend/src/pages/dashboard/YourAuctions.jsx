@@ -1,18 +1,23 @@
-import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useThemeStore } from '@/store/themeStore';
+import { useAuthStore } from '@/store/authStore';
 import { Gavel, ArrowRight, RefreshCw, Trophy, ShoppingCart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { getEnrolledAuctionsStyles } from '@/styles/dashboard/enrolledAuctionsStyles';
 import { useDashboardStore } from '@/store/dashboardStore';
 import { useCartStore } from '@/store/cartStore';
 import { getAuctionStatus as getClientAuctionStatus } from '@/lib/auctionStatus';
+import { getCardNavigationProps } from '@/lib/cardNavigation';
 import { toast } from 'react-toastify';
 
 const YourAuctions = () => {
+  const navigate = useNavigate();
   const { theme } = useThemeStore();
   const isDark = theme === 'dark';
   const styles = getEnrolledAuctionsStyles(theme);
+  const syncTick = useAuthStore((state) => state.syncTick);
+  const lastSyncRef = useRef(syncTick);
   const {
     enrolledAuctions: auctions,
     loadingEnrolledAuctions: loading,
@@ -38,6 +43,14 @@ const YourAuctions = () => {
     fetchWonAuctions();
     fetchMyOrders();
   }, [fetchEnrolledAuctions, fetchWonAuctions, fetchMyOrders]);
+
+  useEffect(() => {
+    if (syncTick === 0 || syncTick === lastSyncRef.current) return;
+    lastSyncRef.current = syncTick;
+    fetchEnrolledAuctions({ silent: true });
+    fetchWonAuctions({ silent: true });
+    fetchMyOrders(1, 10, { silent: true });
+  }, [syncTick, fetchEnrolledAuctions, fetchWonAuctions, fetchMyOrders]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -156,8 +169,11 @@ const YourAuctions = () => {
                 <h2 className="sr-only">Ongoing Auctions</h2> {/* Screen reader only heading */}
                 {ongoingAuctions.length > 0 ? (
                   <div className={styles.grid}>
-                    {ongoingAuctions.map((auction) => (
-                      <div key={auction._id} className={styles.card}>
+                    {ongoingAuctions.map((auction) => {
+                      const auctionId = auction._id || auction.id;
+                      const cardNavProps = getCardNavigationProps(auctionId ? `/auction/${auctionId}` : null, navigate);
+                      return (
+                      <div key={auctionId} {...cardNavProps} className={`${styles.card} cursor-pointer`}>
                         <div className={styles.imageContainer}>
                           <img src={auction.images?.[0]?.url || auction.image || 'https://via.placeholder.com/400x300'} alt={auction.title} className={styles.image} loading="lazy" />
                         </div>
@@ -167,12 +183,13 @@ const YourAuctions = () => {
                             <p className={styles.label}>Current Bid</p>
                             <p className={styles.price}>₹{auction.currentPrice}</p>
                           </div>
-                          <Link to={`/auction/${auction._id}`}>
+                          <Link to={`/auction/${auctionId}`}>
                             <Button size="sm" variant="outline" className={styles.viewButton}>View Auction</Button>
                           </Link>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
                   <p className={styles.emptyStateText}>You have no bids on any ongoing or upcoming auctions.</p>
@@ -186,12 +203,14 @@ const YourAuctions = () => {
                 {wonAuctions.length > 0 ? (
                   <div className={styles.grid}>
                     {wonAuctions.map((auction) => {
-                      const orderForAuction = myOrders.find(order => order.auctionId === auction._id);
+                      const auctionId = auction._id || auction.id;
+                      const cardNavProps = getCardNavigationProps(auctionId ? `/auction/${auctionId}` : null, navigate);
+                      const orderForAuction = myOrders.find(order => order.auctionId === auctionId);
                       const isInCart = orderForAuction && orderForAuction.status === 'pending_payment';
                       const isPaid = orderForAuction && orderForAuction.status !== 'pending_payment' && orderForAuction.status !== 'cancelled_unpaid';
 
                       return (
-                        <div key={auction._id} className={styles.card}>
+                        <div key={auctionId} {...cardNavProps} className={`${styles.card} cursor-pointer`}>
                           <div className={styles.imageContainer}>
                             <img src={auction.images?.[0]?.url || auction.image || 'https://via.placeholder.com/400x300'} alt={auction.title} className={styles.image} loading="lazy" />
                           </div>
@@ -215,8 +234,8 @@ const YourAuctions = () => {
                               ) : (
                                 <>
                                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-2 mb-3">Add this item to your cart to proceed with payment.</p>
-                                  <Button onClick={() => handleAddToCart(auction._id)} disabled={isAddingToCart === auction._id} className="w-full bg-purple-600 hover:bg-purple-700 text-white">
-                                    {isAddingToCart === auction._id ? 'Adding...' : <><ShoppingCart className="mr-2 h-4 w-4" /> Add to Cart</>}
+                                  <Button onClick={() => handleAddToCart(auctionId)} disabled={isAddingToCart === auctionId} className="w-full bg-purple-600 hover:bg-purple-700 text-white">
+                                    {isAddingToCart === auctionId ? 'Adding...' : <><ShoppingCart className="mr-2 h-4 w-4" /> Add to Cart</>}
                                   </Button>
                                 </>
                               )}
@@ -237,8 +256,11 @@ const YourAuctions = () => {
                 <h2 className="sr-only">Completed Auctions</h2> {/* Screen reader only heading */}
                 {completedAuctions.length > 0 ? (
                   <div className={styles.grid}>
-                    {completedAuctions.map((auction) => (
-                      <div key={auction._id} className={styles.card}>
+                    {completedAuctions.map((auction) => {
+                      const auctionId = auction._id || auction.id;
+                      const cardNavProps = getCardNavigationProps(auctionId ? `/auction/${auctionId}` : null, navigate);
+                      return (
+                      <div key={auctionId} {...cardNavProps} className={`${styles.card} cursor-pointer`}>
                         <div className={styles.imageContainer}>
                           <img src={auction.images?.[0]?.url || auction.image || 'https://via.placeholder.com/400x300'} alt={auction.title} className={styles.image} loading="lazy" />
                         </div>
@@ -248,12 +270,13 @@ const YourAuctions = () => {
                             <p className={styles.label}>Final Bid</p> {/* Changed label for completed */}
                             <p className={styles.price}>₹{auction.currentPrice}</p>
                           </div>
-                          <Link to={`/auction/${auction._id}`}>
+                          <Link to={`/auction/${auctionId}`}>
                             <Button size="sm" variant="outline" className={styles.viewButton}>View Auction</Button>
                           </Link>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
                   <p className={styles.emptyStateText}>You have no completed auctions.</p>

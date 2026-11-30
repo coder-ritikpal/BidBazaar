@@ -81,11 +81,31 @@ expect(global.fetch).toHaveBeenCalledWith(
     expect(response.status).toBe(404);
   });
 
-  it("returns 403 after review period", async () => {
+  it("allows deleting under_review or rejected product even after reviewEndsAt passes", async () => {
     const sellerId = new mongoose.Types.ObjectId();
 
     const product = await productModel.create(
       buildProductPayload(sellerId, {
+        reviewStatus: "rejected",
+        rejectionReason: "Duplicate item",
+        reviewEndsAt: new Date(Date.now() - 1000),
+      })
+    );
+
+    const response = await request(app)
+      .delete(`/api/products/${product._id}`)
+      .set("Authorization", `Bearer ${createToken(sellerId)}`);
+
+    expect(response.status).toBe(200);
+    expect(await productModel.findById(product._id)).toBeNull();
+  });
+
+  it("returns 403 when deleting an already approved product", async () => {
+    const sellerId = new mongoose.Types.ObjectId();
+
+    const product = await productModel.create(
+      buildProductPayload(sellerId, {
+        reviewStatus: "approved",
         reviewEndsAt: new Date(Date.now() - 1000),
       })
     );

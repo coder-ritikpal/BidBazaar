@@ -8,7 +8,6 @@ import {
 } from "../constants/product.constants.js";
 import config from "../config/config.js";
 
-const REVIEW_WINDOW_MS = (config.REVIEW_WINDOW_MINUTES || 30) * 60 * 1000;
 const MIN_AUCTION_DURATION_MS = (config.MIN_AUCTION_DURATION_MINUTES || 5) * 60 * 1000;
 
 function validate(req, res, next) {

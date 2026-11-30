@@ -1,6 +1,17 @@
 import express from 'express';
-import { createProduct, deleteProduct, getProductById, getProducts, getSellerProducts, updateProduct } from "../controllers/product.controller.js";
-import { authMiddleware } from "../middlewares/auth.middleware.js";
+import {
+  adminRemoveProduct,
+  approveProduct,
+  createProduct,
+  deleteProduct,
+  getAdminProducts,
+  getProductById,
+  getProducts,
+  getSellerProducts,
+  rejectProduct,
+  updateProduct,
+} from "../controllers/product.controller.js";
+import { adminOnly, authMiddleware, nonAdminOnly } from "../middlewares/auth.middleware.js";
 import upload from "../middlewares/upload.middleware.js";
 import { validateImageUploads } from "../middlewares/validateImageUploads.middleware.js";
 import { createProductValidationRules, updateProductValidationRules } from "../middlewares/validation.middleware.js";
@@ -9,10 +20,14 @@ const router = express.Router();
 
 router.get("/", getProducts);
 router.get("/seller", authMiddleware, getSellerProducts);
+router.get("/admin", authMiddleware, adminOnly, getAdminProducts);
+router.patch("/admin/:productId/approve", authMiddleware, adminOnly, approveProduct);
+router.patch("/admin/:productId/reject", authMiddleware, adminOnly, rejectProduct);
+router.delete("/admin/:productId", authMiddleware, adminOnly, adminRemoveProduct);
 router.get("/:productId", authMiddleware, getProductById);
-router.post("/", authMiddleware, upload.array("images", 5), validateImageUploads, createProductValidationRules, createProduct);
-router.put("/:productId", authMiddleware, upload.array("images", 5), validateImageUploads, updateProductValidationRules, updateProduct);
-router.delete("/:productId", authMiddleware, deleteProduct);
+router.post("/", authMiddleware, nonAdminOnly, upload.array("images", 5), validateImageUploads, createProductValidationRules, createProduct);
+router.put("/:productId", authMiddleware, nonAdminOnly, upload.array("images", 5), validateImageUploads, updateProductValidationRules, updateProduct);
+router.delete("/:productId", authMiddleware, nonAdminOnly, deleteProduct);
 
 
 

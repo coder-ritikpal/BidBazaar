@@ -12,16 +12,19 @@ export const useDashboardStore = create((set, get) => ({
   wonAuctions: [],
   loadingWonAuctions: false,
   errorWonAuctions: null,
-  fetchWonAuctions: async () => {
-    set({ loadingWonAuctions: true, errorWonAuctions: null });
+  fetchWonAuctions: async (options = {}) => {
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      set({ loadingWonAuctions: true, errorWonAuctions: null });
+    }
     try {
       const response = await getWonAuctionsApi();
-      set({ wonAuctions: response.data.auctions || response.data || [], loadingWonAuctions: false });
+      set({ wonAuctions: response.data.auctions || response.data || [], loadingWonAuctions: false, errorWonAuctions: null });
     } catch (err) {
       console.error('Error fetching won auctions:', err);
       if (err.response && (err.response.status === 404 || err.response.status === 401)) {
         set({ wonAuctions: [], loadingWonAuctions: false, errorWonAuctions: null });
-      } else {
+      } else if (!silent) {
         set({ errorWonAuctions: 'Failed to load your won auctions.', loadingWonAuctions: false });
       }
     }
@@ -30,17 +33,20 @@ export const useDashboardStore = create((set, get) => ({
   enrolledAuctions: [],
   loadingEnrolledAuctions: false,
   errorEnrolledAuctions: null,
-  fetchEnrolledAuctions: async () => {
-    set({ loadingEnrolledAuctions: true, errorEnrolledAuctions: null });
+  fetchEnrolledAuctions: async (options = {}) => {
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      set({ loadingEnrolledAuctions: true, errorEnrolledAuctions: null });
+    }
     try {
       const response = await getEnrolledAuctions();
-      set({ enrolledAuctions: response.data.auctions || response.data || [], loadingEnrolledAuctions: false });
+      set({ enrolledAuctions: response.data.auctions || response.data || [], loadingEnrolledAuctions: false, errorEnrolledAuctions: null });
     } catch (err) {
       console.error('Error fetching enrolled auctions:', err);
       // If not found (404) or not authorized (401), just clear the list and any previous errors.
       if (err.response && (err.response.status === 404 || err.response.status === 401)) {
         set({ enrolledAuctions: [], loadingEnrolledAuctions: false, errorEnrolledAuctions: null });
-      } else {
+      } else if (!silent) {
         set({ errorEnrolledAuctions: 'Failed to load auctions you have joined.', loadingEnrolledAuctions: false });
       }
     }
@@ -50,17 +56,20 @@ export const useDashboardStore = create((set, get) => ({
   wishlist: [],
   loadingWishlist: false,
   errorWishlist: null,
-  fetchWishlist: async () => {
-    set({ loadingWishlist: true, errorWishlist: null });
+  fetchWishlist: async (options = {}) => {
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      set({ loadingWishlist: true, errorWishlist: null });
+    }
     try {
       const response = await getWishlist();
-      set({ wishlist: response.data.wishlist || response.data || [], loadingWishlist: false });
+      set({ wishlist: response.data.wishlist || response.data || [], loadingWishlist: false, errorWishlist: null });
     } catch (err) {
       console.error('Error fetching wishlist:', err);
       // If not found (404) or not authorized (401), just clear the list and any previous errors.
       if (err.response && (err.response.status === 404 || err.response.status === 401)) {
         set({ wishlist: [], loadingWishlist: false, errorWishlist: null });
-      } else {
+      } else if (!silent) {
         set({ errorWishlist: 'Failed to load your wishlist.', loadingWishlist: false });
       }
     }

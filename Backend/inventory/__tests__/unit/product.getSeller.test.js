@@ -59,7 +59,7 @@ describe("GET /api/products/seller", () => {
     expect(response.body.message).toBe("Unauthorized");
   });
 
-  it("updates seller products whose review period has ended", async () => {
+  it("keeps seller products under_review even after reviewEndsAt passes", async () => {
     const sellerId = new mongoose.Types.ObjectId();
 
     const product = await productModel.create(
@@ -75,9 +75,10 @@ describe("GET /api/products/seller", () => {
 
     expect(response.status).toBe(200);
 
-    const updated = await productModel.findById(product._id);
+    const unchanged = await productModel.findById(product._id);
 
-    expect(updated.reviewStatus).toBe("approved");
+    expect(unchanged.reviewStatus).toBe("under_review");
+    expect(response.body.products[0].canEdit).toBe(true);
   });
 
   it("returns products sorted by newest first", async () => {

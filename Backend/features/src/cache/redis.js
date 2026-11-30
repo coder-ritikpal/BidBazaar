@@ -57,8 +57,18 @@ export const setNxCache = async (key, value, expirationInSeconds = 60) => {
 };
 
 export const clearCache = async (key) => {
-  if (!redisClient) return;
+  if (!redisClient || !key) return;
   try {
+    if (typeof key === 'string' && key.endsWith('*')) {
+      const keys = [];
+      for await (const matchedKey of redisClient.scanIterator({ MATCH: key })) {
+        keys.push(matchedKey);
+      }
+      if (keys.length > 0) {
+        await redisClient.del(keys);
+      }
+      return;
+    }
     await redisClient.del(key);
   } catch (err) {
     console.error('[Features Service] Redis DEL Error:', err.message);

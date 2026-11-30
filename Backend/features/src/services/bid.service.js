@@ -21,10 +21,16 @@ const publicBidderLabel = (auctionId, bidderId) => {
  * Places a bid atomically on a live auction, enforces rate limits,
  * updates the auction, emits real-time WebSocket events, and queues notifications.
  */
-export const placeBid = async ({ auctionId, bidderId, amount, io }) => {
+export const placeBid = async ({ auctionId, bidderId, bidderRole, amount, io }) => {
   if (!bidderId) {
     const error = new Error("Unauthorized. Please log in to bid.");
     error.statusCode = 401;
+    throw error;
+  }
+
+  if (bidderRole === "admin") {
+    const error = new Error("Administrators cannot place bids on auctions.");
+    error.statusCode = 403;
     throw error;
   }
 

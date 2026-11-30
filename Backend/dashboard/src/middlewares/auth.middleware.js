@@ -55,10 +55,23 @@ export const adminMiddleware = async (req, res, next) => {
       return res.status(403).json({ message: 'Access denied: Admin privileges required' });
     }
 
+    if (data?.token) {
+      req.headers.authorization = `Bearer ${data.token}`;
+    }
+
     req.user = { ...req.user, role: data.user.role };
     next();
   } catch (error) {
     console.error('[Dashboard BFF] Admin Middleware: Auth verification failed:', error.message);
     return res.status(503).json({ message: 'Unable to verify administrator privileges.' });
   }
+};
+
+export const nonAdminMiddleware = (req, res, next) => {
+  if (req.user?.role === 'admin') {
+    return res.status(403).json({
+      message: 'Administrators cannot perform buyer or seller marketplace actions.',
+    });
+  }
+  next();
 };

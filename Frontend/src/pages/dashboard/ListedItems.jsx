@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useThemeStore } from '@/store/themeStore';
+import { useAuthStore } from '@/store/authStore';
 import { Package, ArrowRight, Edit, RefreshCw, Trash2, Truck, DollarSign } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { Button } from '@/components/ui/button';
@@ -8,6 +9,7 @@ import { getListedItemsStyles } from '@/styles/dashboard/listedItemsStyles';
 import { useInventoryStore } from '@/store/inventoryStore';
 import { useCartStore } from '@/store/cartStore';
 import { formatDateTime as formatDateTimeUtil } from '@/lib/auctionStatus';
+import { getCardNavigationProps } from '@/lib/cardNavigation';
 
 const ListedItems = () => {
   const navigate = useNavigate();
@@ -28,6 +30,8 @@ const ListedItems = () => {
     fetchSoldItems,
   } = useInventoryStore();
   const { shipOrder } = useCartStore(); // For the "Simulate Ship" button
+  const syncTick = useAuthStore((state) => state.syncTick);
+  const lastSyncRef = useRef(syncTick);
 
   const [activeTab, setActiveTab] = useState('listed');
   const [listedPage, setListedPage] = useState(1);
@@ -47,6 +51,7 @@ const ListedItems = () => {
     if (status === 'delivered') return 'bg-teal-500 text-white';
     if (status === 'upcoming') return 'bg-blue-500 text-white';
     if (status === 'under_review') return 'bg-yellow-500 text-white';
+    if (status === 'rejected') return 'bg-rose-600 text-white';
     return 'bg-gray-500 text-white'; // Default for unknown status
   };
 
@@ -58,6 +63,7 @@ const ListedItems = () => {
     if (status === 'shipped') return 'Shipped';
     if (status === 'delivered') return 'Delivered';
     if (status === 'under_review') return 'Under Review';
+    if (status === 'rejected') return 'Rejected';
     return 'Unknown'; // Default for unknown status
   };
 
@@ -68,6 +74,16 @@ const ListedItems = () => {
   useEffect(() => {
     if (activeTab === 'sold') fetchSoldItems(soldPage);
   }, [activeTab, soldPage, fetchSoldItems]);
+
+  useEffect(() => {
+    if (syncTick === 0 || syncTick === lastSyncRef.current) return;
+    lastSyncRef.current = syncTick;
+    if (activeTab === 'listed') {
+      fetchListedItems(listedPage, 10, { silent: true });
+    } else {
+      fetchSoldItems(soldPage, 10, { silent: true });
+    }
+  }, [syncTick, activeTab, listedPage, soldPage, fetchListedItems, fetchSoldItems]);
 
   const handleEdit = (productId) => {
     navigate(`/start-selling?edit=${productId}`);
@@ -186,8 +202,17 @@ const ListedItems = () => {
           </div>
         ) : (
           <div className={styles.grid}>
-            {items.map((item) => (
-              <div key={item._id} className={styles.card}>
+            {items.map((item) => {
+              const detailPath = item.auctionId && item.reviewStatus === 'approved'
+                ? `/auction/${item.auctionId}`
+                : null;
+              const cardNavProps = getCardNavigationProps(detailPath, navigate);
+              return (
+              <div
+                key={item._id}
+                {...cardNavProps}
+                className={`${styles.card} ${detailPath ? 'cursor-pointer' : ''}`}
+              >
                 <div className={styles.imageContainer}>
                   <span className={`${styles.statusBadge} ${getStatusBadgeClass(item.status)}`}>
                     {getStatusLabel(item.status)}
@@ -197,13 +222,22 @@ const ListedItems = () => {
                 <div className={styles.content}>
                   <h3 className={styles.itemTitle}>{item.title}</h3>
                   {item.status === 'under_review' && (
-                    <p className={styles.label}>Under review until {formatDateTime(item.reviewEndsAt)}</p>
+                    <p className={styles.label}>Pending admin approval</p>
+                  )}
+                  {item.status === 'rejected' && (
+                    <div className={`mt-2 p-2.5 rounded-lg border text-xs ${isDark ? 'bg-rose-500/10 border-rose-500/30 text-rose-300' : 'bg-rose-50 border-rose-200 text-rose-700'}`}>
+                      <p className="font-semibold">Rejected by admin</p>
+                      {item.rejectionReason && (
+                        <p className="mt-0.5 break-words">Reason: {item.rejectionReason}</p>
+                      )}
+                      <p className="mt-1 opacity-80">Edit and save to resubmit for approval.</p>
+                    </div>
                   )}
                   {item.status === 'upcoming' && (
-                    <p className={styles.label}>Starts {formatDateTime(item.startAuctionAt)}</p>
+                    <p className={styles.label}>Approved • Starts {formatDateTime(item.startAuctionAt)}</p>
                   )}
                   {item.status === 'live' && (
-                    <p className={styles.label}>Auction is live</p>
+                    <p className={styles.label}>Approved • Auction is live</p>
                   )}
                   {item.status === 'ended' && (
                     <p className={styles.label}>Auction ended on {formatDateTime(item.endAuctionAt)}</p>
@@ -219,7 +253,13 @@ const ListedItems = () => {
                         variant="outline"
                         className={styles.actionButton}
                         disabled={!item.canEdit}
-                        title={item.canEdit ? 'Editable during review window' : 'Editing is locked after the review period ends'}
+                        title={
+                          item.status === 'rejected'
+                            ? 'Edit and resubmit for approval'
+                            : item.canEdit
+                              ? 'Editable while under review'
+                              : 'Approved listings cannot be modified'
+                        }
                         onClick={() => handleEdit(item._id)}
                       >
                         <Edit className="h-4 w-4" />
@@ -229,12 +269,12 @@ const ListedItems = () => {
                         variant="outline"
                         className={styles.actionButton}
                         disabled={!item.canEdit || deletingProductId === item._id}
-                        title={item.canEdit ? 'Delete during review window' : 'Deleting is locked after the review period ends'}
+                        title={item.canEdit ? 'Delete listing' : 'Approved listings cannot be deleted'}
                         onClick={() => handleDelete(item._id)}
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
-                      {item.auctionId && (
+                      {item.auctionId && item.reviewStatus === 'approved' && (
                         <Link to={`/auction/${item.auctionId}`}>
                           <Button size="sm" variant="outline" className={styles.actionButton}>View</Button>
                         </Link>
@@ -243,7 +283,8 @@ const ListedItems = () => {
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )
       )}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useThemeStore } from '@/store/themeStore';
 import { useCartStore } from '@/store/cartStore';
@@ -12,7 +12,8 @@ const MyOrders = () => {
   const { theme } = useThemeStore();
   const styles = getMyOrdersStyles(theme);
   const { myOrders, ordersPagination, loadingMyOrders, errorMyOrders, fetchMyOrders, payForOrder } = useCartStore();
-  const { user } = useAuthStore();
+  const { user, syncTick } = useAuthStore();
+  const lastSyncRef = useRef(syncTick);
   const [payingOrderId, setPayingOrderId] = useState(null);
   const [ordersPage, setOrdersPage] = useState(1);
   const navigate = useNavigate();
@@ -20,6 +21,12 @@ const MyOrders = () => {
   useEffect(() => {
     fetchMyOrders(ordersPage);
   }, [fetchMyOrders, ordersPage]);
+
+  useEffect(() => {
+    if (syncTick === 0 || syncTick === lastSyncRef.current) return;
+    lastSyncRef.current = syncTick;
+    fetchMyOrders(ordersPage, 10, { silent: true });
+  }, [syncTick, ordersPage, fetchMyOrders]);
 
   const handlePayment = async (order) => {
     if (!user) {

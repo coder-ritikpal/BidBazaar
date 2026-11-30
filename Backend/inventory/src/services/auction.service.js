@@ -26,6 +26,12 @@ const getInternalToken = (sellerId) => {
  * @param {object} productObject - The product object.
  * @returns {object} The payload for the auction service.
  */
+const toModerationStatus = (reviewStatus) => {
+  if (reviewStatus === "approved") return "approved";
+  if (reviewStatus === "rejected") return "rejected";
+  return "pending";
+};
+
 const toAuctionPayload = (productObject) => ({
   productId: productObject._id,
   sellerId: productObject.sellerId,
@@ -38,6 +44,7 @@ const toAuctionPayload = (productObject) => ({
   startAuctionAt: productObject.startAuctionAt,
   auctionDuration: productObject.auctionDuration,
   auctionDurationUnit: productObject.auctionDurationUnit,
+  moderationStatus: toModerationStatus(productObject.reviewStatus),
   size: productObject.size,
   sizeUnit: productObject.sizeUnit,
   weight: productObject.weight,
@@ -118,4 +125,16 @@ export async function deleteAuctionForProduct(auctionId, sellerId) {
   return auctionServiceRequest(`/${auctionId}`, {
     method: "DELETE",
   }, sellerId);
+}
+
+export async function moderateAuctionForProduct(auctionId, payload, actorId) {
+  if (!auctionId) {
+    throw new Error("Auction ID is required to moderate an auction.");
+  }
+
+  return auctionServiceRequest(`/${auctionId}/moderate`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }, actorId);
 }

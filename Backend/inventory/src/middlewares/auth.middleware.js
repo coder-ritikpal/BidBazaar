@@ -16,3 +16,17 @@ export const authMiddleware = (req, res, next) => {
   }
 };
 
+export const adminOnly = (req, res, next) => {
+  if (!req.user || req.user.role !== "admin") {
+    return res.status(403).json({ message: "Access denied: Admin privileges required" });
+  }
+  next();
+};
+
+export const nonAdminOnly = (req, res, next) => {
+  if (req.user?.role === "admin") {
+    return res.status(403).json({ message: "Administrators cannot list or manage seller products." });
+  }
+  next();
+};
+

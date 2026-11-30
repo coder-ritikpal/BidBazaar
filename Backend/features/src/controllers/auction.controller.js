@@ -60,7 +60,7 @@ export const getAuctions = async (req, res) => {
 
 export const getAuctionById = async (req, res) => {
   try {
-    const auction = await auctionService.getAuctionById(req.params.auctionId);
+    const auction = await auctionService.getAuctionById(req.params.auctionId, req.user || null);
     return res.status(200).json({
       message: "Auction fetched successfully",
       auction,
@@ -109,12 +109,31 @@ export const deleteAuction = async (req, res) => {
   }
 };
 
+export const moderateAuction = async (req, res) => {
+  try {
+    const io = req.app?.get?.("io") || null;
+    const auction = await auctionService.moderateAuction(req.params.auctionId, req.body, io);
+    return res.status(200).json({
+      message: "Auction moderation updated successfully",
+      auction,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    return res.status(400).json({
+      message: "Failed to moderate auction",
+    });
+  }
+};
+
 export const auctionBid = async (req, res) => {
   try {
     const io = req.app.get("io");
     const newBid = await bidService.placeBid({
       auctionId: req.params.auctionId,
       bidderId: req.user?.id,
+      bidderRole: req.user?.role,
       amount: req.body.amount,
       io,
     });

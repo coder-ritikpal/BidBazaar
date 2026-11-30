@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useThemeStore } from '@/store/themeStore';
 import { useCartStore } from '@/store/cartStore';
@@ -14,7 +14,8 @@ const OrderDetailPage = () => {
   const navigate = useNavigate();
   const { theme } = useThemeStore();
   const styles = getOrderDetailStyles(theme);
-  const { user } = useAuthStore();
+  const { user, syncTick } = useAuthStore();
+  const lastSyncRef = useRef(syncTick);
 
   const {
     currentOrder: order,
@@ -32,6 +33,12 @@ const OrderDetailPage = () => {
       navigate('/orders');
     });
   }, [orderId, fetchOrderById, navigate]);
+
+  useEffect(() => {
+    if (syncTick === 0 || syncTick === lastSyncRef.current) return;
+    lastSyncRef.current = syncTick;
+    fetchOrderById(orderId, { silent: true }).catch(() => {});
+  }, [syncTick, orderId, fetchOrderById]);
 
   const handleConfirmDelivery = async () => {
     setIsConfirming(true);

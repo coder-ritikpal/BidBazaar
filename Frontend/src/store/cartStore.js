@@ -23,8 +23,11 @@ export const useCartStore = create((set, get) => ({
   loadingCurrentOrder: false,
   errorCurrentOrder: null,
 
-  fetchMyOrders: async (page = 1, limit = 10) => {
-    set({ loadingMyOrders: true, errorMyOrders: null });
+  fetchMyOrders: async (page = 1, limit = 10, options = {}) => {
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      set({ loadingMyOrders: true, errorMyOrders: null });
+    }
     try {
       const response = await api.get('/dashboard/orders/my-orders', { params: { page, limit } });
       const orders = response.data.orders || [];
@@ -34,21 +37,28 @@ export const useCartStore = create((set, get) => ({
         total: orders.length,
         totalPages: 1,
       };
-      set({ myOrders: orders, ordersPagination: pagination, loadingMyOrders: false });
+      set({ myOrders: orders, ordersPagination: pagination, loadingMyOrders: false, errorMyOrders: null });
     } catch (error) {
       const errorMessage = error.response?.data?.message || 'Failed to fetch orders.';
-      set({ errorMyOrders: errorMessage, loadingMyOrders: false });
+      if (!silent) {
+        set({ errorMyOrders: errorMessage, loadingMyOrders: false });
+      }
     }
   },
 
-  fetchOrderById: async (orderId) => {
-    set({ loadingCurrentOrder: true, errorCurrentOrder: null });
+  fetchOrderById: async (orderId, options = {}) => {
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      set({ loadingCurrentOrder: true, errorCurrentOrder: null });
+    }
     try {
       const response = await api.get(`/dashboard/orders/${orderId}`);
-      set({ currentOrder: response.data.order, loadingCurrentOrder: false });
+      set({ currentOrder: response.data.order, loadingCurrentOrder: false, errorCurrentOrder: null });
     } catch (error) {
       const errorMessage = error.response?.data?.message || 'Failed to fetch order details.';
-      set({ errorCurrentOrder: errorMessage, loadingCurrentOrder: false });
+      if (!silent) {
+        set({ errorCurrentOrder: errorMessage, loadingCurrentOrder: false });
+      }
       throw error;
     }
   },
@@ -162,6 +172,9 @@ export const useCartStore = create((set, get) => ({
       ordersPagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
       loadingMyOrders: false,
       errorMyOrders: null,
+      currentOrder: null,
+      loadingCurrentOrder: false,
+      errorCurrentOrder: null,
     });
   },
 }));
