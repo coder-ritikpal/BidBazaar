@@ -813,3 +813,46 @@ export const adminRemoveProduct = async ({
   return { deleted: false, product: toProductResponse(product) };
 };
 
+/**
+ * Syncs auction force-cancellation back to the linked product: either detaches into
+ * editable rejected state for seller resubmission, or locks it as cancelled.
+ */
+export const markProductCancelledByAuction = async ({
+  auctionId,
+  adminId,
+  reason,
+  allowResubmit = false,
+}) => {
+  if (!mongoose.Types.ObjectId.isValid(auctionId)) {
+    const error = new Error("Invalid auction ID format.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const product = await productModel.findOne({ auctionId });
+  if (!product) {
+    return { updated: false };
+  }
+
+  const trimmedReason = typeof reason === "string" ? reason.trim() : "";
+
+  if (allowResubmit) {
+    product.cancelledAt = null;
+    product.cancelReason = null;
+    product.reviewStatus = "rejected";
+    product.rejectionReason = trimmedReason
+      ? `Auction cancelled by admin: ${trimmedReason}`
+      : "Auction cancelled by administrator. Edit and save to resubmit for approval.";
+    product.moderatedBy = adminId || product.moderatedBy || null;
+    product.moderatedAt = new Date();
+    product.auctionId = null;
+  } else {
+    product.cancelledAt = new Date();
+    product.cancelReason = trimmedReason || "Cancelled by administrator";
+  }
+
+  await product.save();
+
+  return { updated: true, allowResubmit: Boolean(allowResubmit), product: toProductResponse(product) };
+};
+

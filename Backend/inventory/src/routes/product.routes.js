@@ -2,6 +2,7 @@ import express from 'express';
 import {
   adminRemoveProduct,
   approveProduct,
+  cancelProductByAuction,
   createProduct,
   deleteProduct,
   getAdminProducts,
@@ -23,6 +24,7 @@ router.get("/seller", authMiddleware, getSellerProducts);
 router.get("/admin", authMiddleware, adminOnly, getAdminProducts);
 router.patch("/admin/:productId/approve", authMiddleware, adminOnly, approveProduct);
 router.patch("/admin/:productId/reject", authMiddleware, adminOnly, rejectProduct);
+router.patch("/admin/by-auction/:auctionId/cancel", authMiddleware, adminOnly, cancelProductByAuction);
 router.delete("/admin/:productId", authMiddleware, adminOnly, adminRemoveProduct);
 router.get("/:productId", authMiddleware, getProductById);
 router.post("/", authMiddleware, nonAdminOnly, upload.array("images", 5), validateImageUploads, createProductValidationRules, createProduct);

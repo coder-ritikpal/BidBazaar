@@ -217,3 +217,28 @@ export const adminRemoveProduct = async (req, res) => {
     return res.status(500).json({ message: "Failed to remove product" });
   }
 };
+
+export const cancelProductByAuction = async (req, res) => {
+  try {
+    const result = await productService.markProductCancelledByAuction({
+      auctionId: req.params.auctionId,
+      adminId: getSellerId(req),
+      reason: req.body?.reason,
+      allowResubmit: Boolean(req.body?.allowResubmit),
+    });
+    return res.status(200).json({
+      message: !result.updated
+        ? "No linked product found for auction"
+        : result.allowResubmit
+          ? "Linked product returned to seller for edit & resubmission"
+          : "Linked product marked as cancelled",
+      ...result,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error syncing auction cancellation to product:", error);
+    return res.status(500).json({ message: "Failed to sync cancelled auction to product" });
+  }
+};

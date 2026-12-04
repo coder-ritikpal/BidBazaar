@@ -234,4 +234,117 @@ describe("dashboard admin BFF routes (auth proxy)", () => {
     expect(wishlistRes.status).toBe(403);
     expect(global.fetch).not.toHaveBeenCalled();
   });
+
+  test("forwards admin auctions search/enrichment, unmasked bids, cancel+inventory sync, and retry unresolved", async () => {
+    global.fetch
+      .mockResolvedValueOnce(
+        mockResponse({ user: { id: "507f1f77bcf86cd799439012", role: "admin" } }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({
+          users: [{ id: "seller1", email: "alice@test.com", fullName: { firstName: "Alice", lastName: "S" }, role: "user", isBanned: false }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({
+          auctions: [{ _id: "a1", title: "Watch", sellerId: "seller1", status: "live" }],
+          stats: { total: 1, live: 1, upcoming: 0, ended: 0, cancelled: 0, unresolvedOrders: 0 },
+          pagination: { page: 1, limit: 15, total: 1, totalPages: 1 },
+        }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({
+          users: [{ id: "seller1", email: "alice@test.com", fullName: { firstName: "Alice", lastName: "S" }, role: "user", isBanned: false }],
+        }),
+      );
+
+    const listRes = await request(app)
+      .get("/api/dashboard/admin/auctions")
+      .query({ status: "live", search: "alice" })
+      .set("Authorization", `Bearer ${adminToken}`);
+
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.auctions[0].seller).toMatchObject({
+      id: "seller1",
+      email: "alice@test.com",
+    });
+    expect(global.fetch.mock.calls[2][0].pathname).toBe("/api/auctions/admin");
+    expect(global.fetch.mock.calls[2][0].searchParams.get("userIds")).toBe("seller1");
+
+    // Admin unmasked bids enrichment
+    global.fetch
+      .mockResolvedValueOnce(
+        mockResponse({ user: { id: "507f1f77bcf86cd799439012", role: "admin" } }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({
+          auction: { _id: "a1", sellerId: "seller1", title: "Watch" },
+          bids: [{ _id: "b1", bidderId: "bidder1", amount: 900 }],
+          bidderSummary: [{ bidderId: "bidder1", bidCount: 1, highestAmount: 900 }],
+          pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
+        }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({
+          users: [
+            { id: "seller1", email: "alice@test.com", fullName: { firstName: "Alice", lastName: "S" }, role: "user", isBanned: false },
+            { id: "bidder1", email: "bob@test.com", fullName: { firstName: "Bob", lastName: "B" }, role: "user", isBanned: true },
+          ],
+        }),
+      );
+
+    const bidsRes = await request(app)
+      .get("/api/dashboard/admin/auctions/a1/bids")
+      .set("Authorization", `Bearer ${adminToken}`);
+
+    expect(bidsRes.status).toBe(200);
+    expect(bidsRes.body.bids[0].bidder).toMatchObject({
+      id: "bidder1",
+      email: "bob@test.com",
+      isBanned: true,
+    });
+    expect(bidsRes.body.bidderSummary[0].bidder.email).toBe("bob@test.com");
+
+    // Admin force-cancel auction + inventory cancel sync
+    global.fetch
+      .mockResolvedValueOnce(
+        mockResponse({ user: { id: "507f1f77bcf86cd799439012", role: "admin" } }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({ message: "Auction force-cancelled successfully.", auction: { _id: "a1", status: "cancelled" } }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({ updated: true }),
+      );
+
+    const cancelRes = await request(app)
+      .patch("/api/dashboard/admin/auctions/a1/cancel")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ reason: "Shill bidding", allowResubmit: true });
+
+    expect(cancelRes.status).toBe(200);
+    expect(global.fetch.mock.calls[8][0].pathname).toBe("/api/auctions/admin/a1/cancel");
+    expect(global.fetch.mock.calls[9][0].pathname).toBe("/api/products/admin/by-auction/a1/cancel");
+    expect(JSON.parse(global.fetch.mock.calls[9][1].body)).toEqual({
+      reason: "Shill bidding",
+      allowResubmit: true,
+    });
+
+    // Retry unresolved orders
+    global.fetch
+      .mockResolvedValueOnce(
+        mockResponse({ user: { id: "507f1f77bcf86cd799439012", role: "admin" } }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({ message: "Triggered order creation retry for 2 unresolved auctions.", count: 2 }),
+      );
+
+    const retryRes = await request(app)
+      .post("/api/dashboard/admin/auctions/retry-unresolved")
+      .set("Authorization", `Bearer ${adminToken}`);
+
+    expect(retryRes.status).toBe(200);
+    expect(retryRes.body.count).toBe(2);
+    expect(global.fetch.mock.calls[11][0].pathname).toBe("/api/auctions/admin/retry-unresolved");
+  });
 });

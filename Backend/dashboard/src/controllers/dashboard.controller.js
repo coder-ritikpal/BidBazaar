@@ -482,6 +482,51 @@ export const updateUserRoleBFF = async (req, res) => {
   }
 };
 
+// --- Shared Admin Auth Helpers ---
+
+const searchAuthUserIds = async (req, searchTerm, logLabel) => {
+  const trimmedSearch = typeof searchTerm === "string" ? searchTerm.trim() : "";
+  if (!trimmedSearch) return [];
+
+  try {
+    const authSearchUrl = new URL("/api/auth/admin/users", config.AUTH_SERVICE_URL);
+    authSearchUrl.searchParams.set("search", trimmedSearch);
+    authSearchUrl.searchParams.set("limit", "50");
+    const authSearchData = await forwardRequest(req, authSearchUrl);
+    return (authSearchData?.users || []).map((u) => u.id).filter(Boolean);
+  } catch (lookupError) {
+    console.warn(`[Dashboard BFF] ${logLabel} skipped:`, lookupError.message);
+    return [];
+  }
+};
+
+const fetchAuthUserMapByIds = async (req, rawIds, logLabel) => {
+  const uniqueIds = [...new Set((rawIds || []).filter(Boolean).map(String))];
+  if (uniqueIds.length === 0) return new Map();
+
+  try {
+    const usersUrl = new URL("/api/auth/admin/users", config.AUTH_SERVICE_URL);
+    usersUrl.searchParams.set("ids", uniqueIds.join(","));
+    usersUrl.searchParams.set("limit", String(Math.min(100, uniqueIds.length)));
+    const usersData = await forwardRequest(req, usersUrl);
+    return new Map(
+      (usersData?.users || []).map((u) => [
+        String(u.id),
+        {
+          id: u.id,
+          fullName: u.fullName,
+          email: u.email,
+          role: u.role,
+          isBanned: Boolean(u.isBanned),
+        },
+      ]),
+    );
+  } catch (enrichError) {
+    console.warn(`[Dashboard BFF] ${logLabel} skipped:`, enrichError.message);
+    return new Map();
+  }
+};
+
 // --- Admin Proxies (Inventory Service) ---
 
 export const getAdminProductsBFF = async (req, res) => {
@@ -493,48 +538,27 @@ export const getAdminProductsBFF = async (req, res) => {
       }
     }
 
-    const trimmedSearch = typeof req.query?.search === "string" ? req.query.search.trim() : "";
-    if (trimmedSearch) {
-      try {
-        const authSearchUrl = new URL("/api/auth/admin/users", config.AUTH_SERVICE_URL);
-        authSearchUrl.searchParams.set("search", trimmedSearch);
-        authSearchUrl.searchParams.set("limit", "50");
-        const authSearchData = await forwardRequest(req, authSearchUrl);
-        const matchingIds = (authSearchData?.users || [])
-          .map((u) => u.id)
-          .filter(Boolean);
-        if (matchingIds.length > 0) {
-          url.searchParams.set("sellerIds", matchingIds.join(","));
-        }
-      } catch (lookupError) {
-        console.warn("[Dashboard BFF] Admin product seller search skipped:", lookupError.message);
-      }
+    const matchingIds = await searchAuthUserIds(req, req.query?.search, "Admin product seller search");
+    if (matchingIds.length > 0) {
+      url.searchParams.set("sellerIds", matchingIds.join(","));
     }
 
     const data = await forwardRequest(req, url);
     const products = data?.products || [];
+    const sellerMap = await fetchAuthUserMapByIds(
+      req,
+      products.map((p) => p.sellerId),
+      "Admin product seller enrichment",
+    );
 
-    const uniqueSellerIds = [...new Set(products.map((p) => p.sellerId).filter(Boolean).map(String))];
-    if (uniqueSellerIds.length > 0) {
-      try {
-        const sellersUrl = new URL("/api/auth/admin/users", config.AUTH_SERVICE_URL);
-        sellersUrl.searchParams.set("ids", uniqueSellerIds.join(","));
-        sellersUrl.searchParams.set("limit", String(Math.min(100, uniqueSellerIds.length)));
-        const sellersData = await forwardRequest(req, sellersUrl);
-        const sellerMap = new Map(
-          (sellersData?.users || []).map((u) => [
-            String(u.id),
-            { id: u.id, fullName: u.fullName, email: u.email },
-          ]),
-        );
-
-        data.products = products.map((product) => ({
+    if (sellerMap.size > 0) {
+      data.products = products.map((product) => {
+        const seller = sellerMap.get(String(product.sellerId));
+        return {
           ...product,
-          seller: sellerMap.get(String(product.sellerId)) || null,
-        }));
-      } catch (enrichError) {
-        console.warn("[Dashboard BFF] Admin product seller enrichment skipped:", enrichError.message);
-      }
+          seller: seller ? { id: seller.id, fullName: seller.fullName, email: seller.email } : null,
+        };
+      });
     }
 
     return res.status(200).json(data);
@@ -569,6 +593,130 @@ export const adminRemoveProductBFF = async (req, res) => {
   try {
     const { productId } = req.params;
     const url = new URL(`/api/products/admin/${productId}`, config.INVENTORY_SERVICE_URL);
+    const data = await forwardRequest(req, url);
+    return res.status(200).json(data);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json(toPublicError(error));
+  }
+};
+
+// --- Admin Proxies (Features / Auctions Service) ---
+
+export const getAdminAuctionsBFF = async (req, res) => {
+  try {
+    const url = new URL("/api/auctions/admin", config.AUCTIONS_SERVICE_URL);
+    for (const [key, value] of Object.entries(req.query || {})) {
+      if (value !== undefined && value !== "") {
+        url.searchParams.set(key, value);
+      }
+    }
+
+    const matchingIds = await searchAuthUserIds(req, req.query?.search, "Admin auction user search");
+    if (matchingIds.length > 0) {
+      url.searchParams.set("userIds", matchingIds.join(","));
+    }
+
+    const data = await forwardRequest(req, url);
+    const auctions = data?.auctions || [];
+    const userMap = await fetchAuthUserMapByIds(
+      req,
+      auctions.flatMap((a) => [a.sellerId, a.winnerId]),
+      "Admin auction user enrichment",
+    );
+
+    if (userMap.size > 0) {
+      data.auctions = auctions.map((auction) => ({
+        ...auction,
+        seller: userMap.get(String(auction.sellerId)) || null,
+        winner: auction.winnerId ? userMap.get(String(auction.winnerId)) || null : null,
+      }));
+    }
+
+    return res.status(200).json(data);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json(toPublicError(error));
+  }
+};
+
+export const getAdminAuctionBidsBFF = async (req, res) => {
+  try {
+    const { auctionId } = req.params;
+    const url = new URL(`/api/auctions/admin/${auctionId}/bids`, config.AUCTIONS_SERVICE_URL);
+    for (const [key, value] of Object.entries(req.query || {})) {
+      if (value !== undefined && value !== "") {
+        url.searchParams.set(key, value);
+      }
+    }
+
+    const data = await forwardRequest(req, url);
+    const bids = data?.bids || [];
+    const bidderSummary = data?.bidderSummary || [];
+    const auction = data?.auction;
+
+    const userMap = await fetchAuthUserMapByIds(
+      req,
+      [
+        auction?.sellerId,
+        auction?.winnerId,
+        ...bids.map((b) => b.bidderId),
+        ...bidderSummary.map((entry) => entry.bidderId),
+      ],
+      "Admin auction bid user enrichment",
+    );
+
+    if (userMap.size > 0) {
+      if (auction) {
+        data.auction = {
+          ...auction,
+          seller: userMap.get(String(auction.sellerId)) || null,
+          winner: auction.winnerId ? userMap.get(String(auction.winnerId)) || null : null,
+        };
+      }
+      data.bids = bids.map((bid) => ({
+        ...bid,
+        bidder: userMap.get(String(bid.bidderId)) || null,
+      }));
+      data.bidderSummary = bidderSummary.map((entry) => ({
+        ...entry,
+        bidder: userMap.get(String(entry.bidderId)) || null,
+      }));
+    }
+
+    return res.status(200).json(data);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json(toPublicError(error));
+  }
+};
+
+export const adminCancelAuctionBFF = async (req, res) => {
+  try {
+    const { auctionId } = req.params;
+    const url = new URL(`/api/auctions/admin/${auctionId}/cancel`, config.AUCTIONS_SERVICE_URL);
+    const data = await forwardRequest(req, url);
+
+    // Best-effort sync to Inventory so the seller's listing reflects Cancelled immediately
+    try {
+      const inventoryUrl = new URL(
+        `/api/products/admin/by-auction/${auctionId}/cancel`,
+        config.INVENTORY_SERVICE_URL,
+      );
+      await forwardRequest(req, inventoryUrl);
+    } catch (syncError) {
+      console.warn(
+        `[Dashboard BFF] Inventory cancel sync skipped for auction ${auctionId}:`,
+        syncError.message,
+      );
+    }
+
+    return res.status(200).json(data);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json(toPublicError(error));
+  }
+};
+
+export const retryUnresolvedOrdersBFF = async (req, res) => {
+  try {
+    const url = new URL("/api/auctions/admin/retry-unresolved", config.AUCTIONS_SERVICE_URL);
     const data = await forwardRequest(req, url);
     return res.status(200).json(data);
   } catch (error) {

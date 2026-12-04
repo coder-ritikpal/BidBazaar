@@ -3,6 +3,36 @@ import { AUCTION_DURATION_UNITS } from "../constants/auction.constants.js";
 
 export const MIN_AUCTION_DURATION_MS = (config.MIN_AUCTION_DURATION_MINUTES || 5) * 60 * 1000;
 
+/**
+ * MongoDB aggregation expression computing the effective end timestamp for an auction,
+ * honoring explicit manual/admin endAuctionAt overrides or startAuctionAt + duration.
+ */
+export const AUCTION_EFFECTIVE_END_TIME_EXPR = {
+  $ifNull: [
+    "$endAuctionAt",
+    {
+      $add: [
+        "$startAuctionAt",
+        {
+          $switch: {
+            branches: [
+              {
+                case: { $eq: ["$auctionDurationUnit", "minutes"] },
+                then: { $multiply: ["$auctionDuration", 60 * 1000] },
+              },
+              {
+                case: { $eq: ["$auctionDurationUnit", "hours"] },
+                then: { $multiply: ["$auctionDuration", 60 * 60 * 1000] },
+              },
+            ],
+            default: { $multiply: ["$auctionDuration", 24 * 60 * 60 * 1000] },
+          },
+        },
+      ],
+    },
+  ],
+};
+
 export const toDurationMs = (duration, unit = "days") => {
   const parsedDuration = Number(duration || 0);
   switch (unit) {
@@ -79,16 +109,23 @@ export const getAuctionStatus = (auction, now = Date.now()) => {
 };
 
 export const toAuctionResponse = async (auction) => {
-  const endAuctionAtTime = getAuctionEndTime(auction).getTime();
-  const currentStatus = getAuctionStatus(auction);
+  const rawObject = typeof auction.toObject === "function" ? auction.toObject() : null;
+  const auctionObject =
+    rawObject && typeof rawObject === "object" ? rawObject : { ...auction };
+  const endAuctionAtTime = getAuctionEndTime(auctionObject).getTime();
+  const currentStatus = getAuctionStatus(auctionObject);
+  const uniqueBidderCount = Array.isArray(auctionObject.uniqueBidders)
+    ? auctionObject.uniqueBidders.length
+    : 0;
+
   const response = {
-    ...auction.toObject(),
+    ...auctionObject,
     status: currentStatus,
     endAuctionAt: new Date(endAuctionAtTime),
+    uniqueBidderCount,
   };
 
-  // This private mapping is used internally to assign stable public labels.
-  // Never expose bidder ObjectIds through the public auction response.
+  // Never expose uniqueBidders arrays through auction responses.
   delete response.uniqueBidders;
   return response;
 };

@@ -21,30 +21,11 @@ import {
   adminRejectProduct,
   adminRemoveProduct,
 } from '@/data/api';
-import { formatDateTime as formatStandardDateTime } from '@/lib/auctionStatus';
-
-const PRODUCT_CATEGORIES = [
-  'Art',
-  'Music',
-  'Electronics',
-  'Books',
-  'Fashion',
-  'Collectibles',
-  'Sports',
-  'Home Decor',
-  'Jewelry',
-  'Antiques',
-  'Toys & Models',
-  'Wine & Spirits',
-  'Automobiles & Motorcycles',
-  'Archaeology & Fossils',
-  'Asian & Tribal Art',
-  'Other',
-  'Home',
-  'Toys',
-  'Beauty',
-  'Automotive',
-];
+import {
+  ADMIN_PRODUCT_CATEGORIES as PRODUCT_CATEGORIES,
+  formatAdminDateTime as formatDateTime,
+  getUserDisplay,
+} from './adminUtils';
 
 const REJECTION_PRESETS = [
   'Unclear or insufficient product photos',
@@ -65,22 +46,8 @@ const formatRelativeTime = (value) => {
   return `${days}d ago`;
 };
 
-const formatDateTime = (value) => formatStandardDateTime(value) || '—';
-
-const getSellerDisplay = (product) => {
-  const seller = product?.seller;
-  if (!seller) {
-    return {
-      name: product?.sellerId ? `User ${String(product.sellerId).slice(-6)}` : 'Unknown Seller',
-      email: product?.sellerId ? String(product.sellerId) : '—',
-    };
-  }
-  const name = `${seller.fullName?.firstName || ''} ${seller.fullName?.lastName || ''}`.trim() || 'Unnamed Seller';
-  return {
-    name,
-    email: seller.email || String(product.sellerId),
-  };
-};
+const getSellerDisplay = (product) =>
+  getUserDisplay(product?.seller, product?.sellerId, 'Unknown Seller');
 
 const ProductModerationTab = ({ isDark, cardBg, inputBg, onStatsUpdate }) => {
   const [products, setProducts] = useState([]);

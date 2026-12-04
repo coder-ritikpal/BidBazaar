@@ -39,6 +39,10 @@ import {
   approveProductBFF,
   rejectProductBFF,
   adminRemoveProductBFF,
+  getAdminAuctionsBFF,
+  getAdminAuctionBidsBFF,
+  adminCancelAuctionBFF,
+  retryUnresolvedOrdersBFF,
 } from "../controllers/dashboard.controller.js";
 import { authMiddleware, adminMiddleware, nonAdminMiddleware } from "../middlewares/auth.middleware.js";
 import upload from "../middlewares/upload.middleware.js"; // Import the upload middleware
@@ -135,5 +139,11 @@ router.get("/admin/products", authMiddleware, adminMiddleware, getAdminProductsB
 router.patch("/admin/products/:productId/approve", authMiddleware, adminMiddleware, approveProductBFF);
 router.patch("/admin/products/:productId/reject", authMiddleware, adminMiddleware, rejectProductBFF);
 router.delete("/admin/products/:productId", authMiddleware, adminMiddleware, adminRemoveProductBFF);
+
+// Admin Routes (Features / Auctions Service Proxy)
+router.get("/admin/auctions", authMiddleware, adminMiddleware, getAdminAuctionsBFF);
+router.post("/admin/auctions/retry-unresolved", authMiddleware, adminMiddleware, retryUnresolvedOrdersBFF);
+router.get("/admin/auctions/:auctionId/bids", authMiddleware, adminMiddleware, getAdminAuctionBidsBFF);
+router.patch("/admin/auctions/:auctionId/cancel", authMiddleware, adminMiddleware, adminCancelAuctionBFF);
 
 export default router;

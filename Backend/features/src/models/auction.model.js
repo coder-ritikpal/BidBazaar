@@ -31,6 +31,8 @@ const auctionSchema = new mongoose.Schema({
   brand: { type: String },
   condition: { type: String },
   cancelledAt: { type: Date, default: null },
+  cancelReason: { type: String, default: null },
+  cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: "user", default: null },
   moderationStatus: {
     type: String,
     enum: ["pending", "approved", "rejected"],

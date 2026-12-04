@@ -22,6 +22,7 @@ export const getAuctionEndTime = (product) => {
 };
 
 export const getAuctionStatus = (product, now = Date.now()) => {
+  if (product.cancelledAt) return "cancelled";
   if (product.reviewStatus === "rejected") return "rejected";
   if (product.reviewStatus !== "approved") return "under_review";
 
@@ -43,7 +44,9 @@ export const toProductResponse = (product, now = Date.now()) => {
   return {
     ...productObject,
     reviewStatus,
-    canEdit: reviewStatus === "under_review" || reviewStatus === "rejected",
+    canEdit:
+      !productObject.cancelledAt &&
+      (reviewStatus === "under_review" || reviewStatus === "rejected"),
     isOverdue:
       reviewStatus === "under_review" &&
       now - submittedAtTime >= OVERDUE_REVIEW_MS,

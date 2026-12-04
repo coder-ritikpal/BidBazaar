@@ -14,10 +14,13 @@ jest.unstable_mockModule("../../../src/models/auction.model.js", () => ({
   },
 }));
 
+const deleteBidsMock = jest.fn().mockResolvedValue({ deletedCount: 0 });
+
 jest.unstable_mockModule("../../../src/models/bid.model.js", () => ({
   default: {
     findOne: jest.fn(),
     find: jest.fn(),
+    deleteMany: deleteBidsMock,
   },
 }));
 
@@ -188,6 +191,7 @@ describe("Features - Auction Moderation & Visibility Gate", () => {
 
     expect(liveDoc.cancelledAt).toBeInstanceOf(Date);
     expect(liveDoc.moderationStatus).toBe("rejected");
+    expect(deleteBidsMock).toHaveBeenCalledWith({ auctionId });
     expect(ioMock.to).toHaveBeenCalledWith(auctionId);
     expect(emitMock).toHaveBeenCalledWith("auction_cancelled", {
       auctionId,

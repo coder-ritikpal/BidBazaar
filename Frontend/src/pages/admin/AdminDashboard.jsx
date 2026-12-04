@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
   ShieldCheck,
@@ -27,16 +27,38 @@ import {
   adminToggleUserBan,
   adminUpdateUserRole,
   adminGetProducts,
+  adminGetAuctions,
 } from '@/data/api';
 import { formatDate } from '@/lib/auctionStatus';
 import ProductModerationTab from './ProductModerationTab';
+import AuctionControlTab from './AuctionControlTab';
+
+const VALID_ADMIN_TABS = new Set(['users', 'products', 'auctions']);
 
 const AdminDashboard = () => {
   const { user: currentUser, logout } = useAuthStore();
   const { theme, toggleTheme } = useThemeStore();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [activeTab, setActiveTab] = useState('users');
+  const rawTab = searchParams.get('tab');
+  const activeTab = VALID_ADMIN_TABS.has(rawTab) ? rawTab : 'users';
+
+  const setActiveTab = useCallback(
+    (nextTab) => {
+      if (!VALID_ADMIN_TABS.has(nextTab)) return;
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        if (nextTab === 'users') {
+          next.delete('tab');
+        } else {
+          next.set('tab', nextTab);
+        }
+        return next;
+      });
+    },
+    [setSearchParams],
+  );
 
   // Users state
   const [users, setUsers] = useState([]);
@@ -53,13 +75,21 @@ const AdminDashboard = () => {
   const [roleModalUser, setRoleModalUser] = useState(null);
   const [submittingAction, setSubmittingAction] = useState(false);
 
-  // Product moderation summary state (for live pending badge & polling alerts)
+  // Product moderation & auction control summary state
   const [productStats, setProductStats] = useState({
     total: 0,
     under_review: 0,
     approved: 0,
     rejected: 0,
     overdue: 0,
+  });
+  const [auctionStats, setAuctionStats] = useState({
+    total: 0,
+    live: 0,
+    upcoming: 0,
+    ended: 0,
+    cancelled: 0,
+    unresolvedOrders: 0,
   });
   const previousPendingCountRef = useRef(null);
 
@@ -71,30 +101,44 @@ const AdminDashboard = () => {
     previousPendingCountRef.current = nextStats.under_review ?? 0;
   }, []);
 
+  const handleAuctionStatsUpdate = useCallback((nextStats) => {
+    if (!nextStats) return;
+    setAuctionStats(nextStats);
+  }, []);
+
   useEffect(() => {
     let isMounted = true;
 
-    const pollPendingProducts = async () => {
+    const pollAdminStats = async () => {
       try {
-        const response = await adminGetProducts({ page: 1, limit: 1, status: 'under_review' });
-        const nextStats = response.data?.stats;
-        if (!isMounted || !nextStats) return;
+        const [productsRes, auctionsRes] = await Promise.all([
+          adminGetProducts({ page: 1, limit: 1, status: 'under_review' }),
+          adminGetAuctions({ page: 1, limit: 1 }),
+        ]);
 
-        const prevCount = previousPendingCountRef.current;
-        const nextCount = nextStats.under_review ?? 0;
-        if (prevCount !== null && nextCount > prevCount) {
-          const diff = nextCount - prevCount;
-          toast.info(`${diff} new listing${diff > 1 ? 's' : ''} awaiting review in Product Moderation.`);
+        const nextStats = productsRes.data?.stats;
+        if (isMounted && nextStats) {
+          const prevCount = previousPendingCountRef.current;
+          const nextCount = nextStats.under_review ?? 0;
+          if (prevCount !== null && nextCount > prevCount) {
+            const diff = nextCount - prevCount;
+            toast.info(`${diff} new listing${diff > 1 ? 's' : ''} awaiting review in Product Moderation.`);
+          }
+          previousPendingCountRef.current = nextCount;
+          setProductStats(nextStats);
         }
-        previousPendingCountRef.current = nextCount;
-        setProductStats(nextStats);
+
+        const nextAuctionStats = auctionsRes.data?.stats;
+        if (isMounted && nextAuctionStats) {
+          setAuctionStats(nextAuctionStats);
+        }
       } catch {
         // Silent background poll failure; manual fetch surfaces errors explicitly
       }
     };
 
-    pollPendingProducts();
-    const timer = window.setInterval(pollPendingProducts, 30000);
+    pollAdminStats();
+    const timer = window.setInterval(pollAdminStats, 30000);
     return () => {
       isMounted = false;
       window.clearInterval(timer);
@@ -307,16 +351,25 @@ const AdminDashboard = () => {
 
           <button
             onClick={() => setActiveTab('auctions')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium border transition-all ${
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border transition-all ${
               activeTab === 'auctions'
-                ? 'bg-purple-600 text-white border-purple-500 shadow-md'
-                : `${cardBg} opacity-75 hover:opacity-100`
+                ? 'bg-purple-600 text-white border-purple-500 shadow-md shadow-purple-500/20'
+                : `${cardBg} hover:border-purple-500/50`
             }`}
           >
             <Gavel size={16} />
             <span>Auction Control</span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/20 text-slate-400">
-              Step 3
+            <span
+              className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                auctionStats.live > 0
+                  ? activeTab === 'auctions'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                  : 'bg-slate-500/20 text-slate-400'
+              }`}
+              title={`${auctionStats.live} live auction(s)`}
+            >
+              {auctionStats.live}
             </span>
           </button>
         </nav>
@@ -642,13 +695,14 @@ const AdminDashboard = () => {
         )}
 
         {activeTab === 'auctions' && (
-          <div className={`rounded-2xl border p-8 text-center ${cardBg}`}>
-            <Gavel size={36} className="mx-auto text-cyan-400 mb-3" />
-            <h2 className="text-lg font-bold">Auction Control & Bid Inspector — Coming Next (Step 3)</h2>
-            <p className={`text-sm mt-1 max-w-md mx-auto ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-              Once we wire the Features Service admin endpoints, this tab will let you force-cancel auctions and inspect unmasked bidder IDs.
-            </p>
-          </div>
+          <AuctionControlTab
+            isDark={isDark}
+            cardBg={cardBg}
+            inputBg={inputBg}
+            currentAdminId={currentUser?.id}
+            onStatsUpdate={handleAuctionStatsUpdate}
+            onUserStatusChange={() => fetchUsers(pagination.page)}
+          />
         )}
       </div>
 
