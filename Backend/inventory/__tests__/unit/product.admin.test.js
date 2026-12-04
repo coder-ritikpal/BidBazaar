@@ -233,4 +233,60 @@ describe("Inventory - Admin Product Moderation", () => {
     expect(deleteProductImages).toHaveBeenCalledTimes(1);
     expect(await productModel.findById(liveProduct._id)).toBeNull();
   });
+
+  it("syncs auction force-cancellation back to the linked product for locked or resubmit flows", async () => {
+    const sellerId = new mongoose.Types.ObjectId();
+    const lockedAuctionId = new mongoose.Types.ObjectId();
+    const resubmittableAuctionId = new mongoose.Types.ObjectId();
+
+    const lockedProduct = await productModel.create(
+      buildProductPayload(sellerId, {
+        title: "Force Cancelled Sculpture",
+        reviewStatus: "approved",
+        auctionId: lockedAuctionId,
+      }),
+    );
+
+    const resubmittableProduct = await productModel.create(
+      buildProductPayload(sellerId, {
+        title: "Interrupted Camera",
+        reviewStatus: "approved",
+        auctionId: resubmittableAuctionId,
+      }),
+    );
+
+    const forbiddenRes = await request(app)
+      .patch(`/api/products/admin/by-auction/${lockedAuctionId}/cancel`)
+      .set("Authorization", `Bearer ${userToken}`)
+      .send({ reason: "Unauthorized attempt" });
+    expect(forbiddenRes.status).toBe(403);
+
+    const lockedRes = await request(app)
+      .patch(`/api/products/admin/by-auction/${lockedAuctionId}/cancel`)
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ reason: "Shill bidding detected", allowResubmit: false });
+
+    expect(lockedRes.status).toBe(200);
+    expect(lockedRes.body.updated).toBe(true);
+    expect(lockedRes.body.allowResubmit).toBe(false);
+    expect(lockedRes.body.product._id).toBe(String(lockedProduct._id));
+    expect(lockedRes.body.product.status).toBe("cancelled");
+    expect(lockedRes.body.product.cancelReason).toBe("Shill bidding detected");
+    expect(lockedRes.body.product.canEdit).toBe(false);
+
+    const resubmitRes = await request(app)
+      .patch(`/api/products/admin/by-auction/${resubmittableAuctionId}/cancel`)
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ reason: "External spam bidder", allowResubmit: true });
+
+    expect(resubmitRes.status).toBe(200);
+    expect(resubmitRes.body.updated).toBe(true);
+    expect(resubmitRes.body.allowResubmit).toBe(true);
+    expect(resubmitRes.body.product._id).toBe(String(resubmittableProduct._id));
+    expect(resubmitRes.body.product.reviewStatus).toBe("rejected");
+    expect(resubmitRes.body.product.rejectionReason).toBe("Auction cancelled by admin: External spam bidder");
+    expect(resubmitRes.body.product.cancelledAt).toBeNull();
+    expect(resubmitRes.body.product.auctionId).toBeNull();
+    expect(resubmitRes.body.product.canEdit).toBe(true);
+  });
 });

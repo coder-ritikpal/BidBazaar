@@ -185,9 +185,15 @@ const AuctionDetailsPage = () => {
                 ...prevAuction,
                 status: 'cancelled',
                 cancelledAt: new Date().toISOString(),
+                cancelReason: data.reason || prevAuction.cancelReason,
+                totalBids: 0,
+                currentPrice: prevAuction.startingPrice ?? prevAuction.currentPrice,
               }
             : prevAuction,
         );
+        setBids([]);
+        setBidPagination({ page: 1, limit: 50, total: 0, totalPages: 0 });
+        setShowAllBids(false);
         toast.error(data.reason ? `Auction removed: ${data.reason}` : 'This auction has been cancelled.');
       }
     });
@@ -499,7 +505,10 @@ const AuctionDetailsPage = () => {
 
             {auction.status === 'cancelled' && (
               <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-400">
-                This auction was cancelled and is no longer accepting bids.
+                <p>This auction was cancelled and is no longer accepting bids.</p>
+                {auction.cancelReason && (
+                  <p className="mt-1 text-xs opacity-90">Reason: {auction.cancelReason}</p>
+                )}
               </div>
             )}
 

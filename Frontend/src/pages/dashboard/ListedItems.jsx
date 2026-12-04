@@ -51,7 +51,7 @@ const ListedItems = () => {
     if (status === 'delivered') return 'bg-teal-500 text-white';
     if (status === 'upcoming') return 'bg-blue-500 text-white';
     if (status === 'under_review') return 'bg-yellow-500 text-white';
-    if (status === 'rejected') return 'bg-rose-600 text-white';
+    if (status === 'rejected' || status === 'cancelled') return 'bg-rose-600 text-white';
     return 'bg-gray-500 text-white'; // Default for unknown status
   };
 
@@ -64,6 +64,7 @@ const ListedItems = () => {
     if (status === 'delivered') return 'Delivered';
     if (status === 'under_review') return 'Under Review';
     if (status === 'rejected') return 'Rejected';
+    if (status === 'cancelled') return 'Cancelled';
     return 'Unknown'; // Default for unknown status
   };
 
@@ -203,9 +204,10 @@ const ListedItems = () => {
         ) : (
           <div className={styles.grid}>
             {items.map((item) => {
-              const detailPath = item.auctionId && item.reviewStatus === 'approved'
-                ? `/auction/${item.auctionId}`
-                : null;
+              const detailPath =
+                item.auctionId && (item.reviewStatus === 'approved' || item.status === 'cancelled')
+                  ? `/auction/${item.auctionId}`
+                  : null;
               const cardNavProps = getCardNavigationProps(detailPath, navigate);
               return (
               <div
@@ -231,6 +233,14 @@ const ListedItems = () => {
                         <p className="mt-0.5 break-words">Reason: {item.rejectionReason}</p>
                       )}
                       <p className="mt-1 opacity-80">Edit and save to resubmit for approval.</p>
+                    </div>
+                  )}
+                  {item.status === 'cancelled' && (
+                    <div className={`mt-2 p-2.5 rounded-lg border text-xs ${isDark ? 'bg-rose-500/10 border-rose-500/30 text-rose-300' : 'bg-rose-50 border-rose-200 text-rose-700'}`}>
+                      <p className="font-semibold">Auction cancelled by admin</p>
+                      {item.cancelReason && (
+                        <p className="mt-0.5 break-words">Reason: {item.cancelReason}</p>
+                      )}
                     </div>
                   )}
                   {item.status === 'upcoming' && (
@@ -274,7 +284,7 @@ const ListedItems = () => {
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
-                      {item.auctionId && item.reviewStatus === 'approved' && (
+                      {item.auctionId && (item.reviewStatus === 'approved' || item.status === 'cancelled') && (
                         <Link to={`/auction/${item.auctionId}`}>
                           <Button size="sm" variant="outline" className={styles.actionButton}>View</Button>
                         </Link>

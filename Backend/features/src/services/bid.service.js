@@ -5,7 +5,11 @@ import bidModel from "../models/bid.model.js";
 import { publishToQueue } from "../broker/rabbit.js";
 import { setNxCache, clearCache } from "../cache/redis.js";
 import config from "../config/config.js";
-import { getAuctionStatus } from "../utils/auction.utils.js";
+import {
+  getAuctionStatus,
+  toAuctionResponse,
+  AUCTION_EFFECTIVE_END_TIME_EXPR,
+} from "../utils/auction.utils.js";
 
 const publicBidderLabel = (auctionId, bidderId) => {
   const secret = config.JWT_SECRET || config.INTERNAL_AUTH_TOKEN_SECRET;
@@ -166,31 +170,6 @@ export const placeBid = async ({ auctionId, bidderId, bidderRole, amount, io }) 
 
   // 2. Atomically update the auction only if currentPrice < numericAmount
   const bidderObjectId = new mongoose.Types.ObjectId(bidderId);
-  const effectiveEndTime = {
-    $ifNull: [
-      "$endAuctionAt",
-      {
-        $add: [
-          "$startAuctionAt",
-          {
-            $switch: {
-              branches: [
-                {
-                  case: { $eq: ["$auctionDurationUnit", "minutes"] },
-                  then: { $multiply: ["$auctionDuration", 60 * 1000] },
-                },
-                {
-                  case: { $eq: ["$auctionDurationUnit", "hours"] },
-                  then: { $multiply: ["$auctionDuration", 60 * 60 * 1000] },
-                },
-              ],
-              default: { $multiply: ["$auctionDuration", 24 * 60 * 60 * 1000] },
-            },
-          },
-        ],
-      },
-    ],
-  };
 
   const updatedAuction = await auctionModel.findOneAndUpdate(
     {
@@ -201,7 +180,7 @@ export const placeBid = async ({ auctionId, bidderId, bidderRole, amount, io }) 
       $expr: {
         $and: [
           { $lte: ["$startAuctionAt", "$$NOW"] },
-          { $gt: [effectiveEndTime, "$$NOW"] },
+          { $gt: [AUCTION_EFFECTIVE_END_TIME_EXPR, "$$NOW"] },
         ],
       },
     },
@@ -292,6 +271,90 @@ export const getBidsForAuction = async ({ auctionId, viewingUserId, page = 1, li
 
   return {
     bids: publicBids,
+    pagination: {
+      page: pageNumber,
+      limit: pageSize,
+      total,
+      totalPages: Math.ceil(total / pageSize),
+    },
+  };
+};
+
+/**
+ * Fetches full unmasked bid history and per-bidder activity summary for administrators.
+ */
+export const getAdminAuctionBids = async ({ auctionId, page = 1, limit = 50 }) => {
+  if (!mongoose.Types.ObjectId.isValid(auctionId)) {
+    const error = new Error("Invalid auction ID format.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const pageNumber = Math.max(1, Number.parseInt(page, 10) || 1);
+  const pageSize = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 50));
+
+  const auction = await auctionModel.findById(auctionId).lean();
+  if (!auction) {
+    const error = new Error("Auction not found.");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const [bids, total] = await Promise.all([
+    bidModel
+      .find({ auctionId })
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((pageNumber - 1) * pageSize)
+      .limit(pageSize)
+      .lean(),
+    bidModel.countDocuments({ auctionId }),
+  ]);
+
+  let aggregatedBreakdown = [];
+  if (typeof bidModel.aggregate === "function") {
+    aggregatedBreakdown = await bidModel.aggregate([
+      { $match: { auctionId: new mongoose.Types.ObjectId(auctionId) } },
+      {
+        $group: {
+          _id: "$bidderId",
+          bidCount: { $sum: 1 },
+          highestAmount: { $max: "$amount" },
+          firstBidAt: { $min: "$createdAt" },
+          lastBidAt: { $max: "$createdAt" },
+        },
+      },
+      { $sort: { bidCount: -1, highestAmount: -1 } },
+    ]);
+  }
+
+  const unmaskedBids = bids.map((bid) => {
+    const bidderId = String(bid.bidderId);
+    return {
+      _id: bid._id,
+      auctionId: bid.auctionId,
+      bidderId,
+      bidderLabel: publicBidderLabel(auctionId, bidderId),
+      amount: bid.amount,
+      createdAt: bid.createdAt,
+    };
+  });
+
+  const bidderSummary = aggregatedBreakdown.map((entry) => {
+    const bidderId = String(entry._id);
+    return {
+      bidderId,
+      bidderLabel: publicBidderLabel(auctionId, bidderId),
+      bidCount: entry.bidCount,
+      highestAmount: entry.highestAmount,
+      firstBidAt: entry.firstBidAt,
+      lastBidAt: entry.lastBidAt,
+    };
+  });
+
+  return {
+    auction: await toAuctionResponse(auction),
+    bids: unmaskedBids,
+    bidderSummary,
     pagination: {
       page: pageNumber,
       limit: pageSize,

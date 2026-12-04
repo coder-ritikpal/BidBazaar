@@ -86,6 +86,7 @@ describe("createAuction", () => {
 
     expect(findOneMock).toHaveBeenCalledWith({
       productId: req.body.productId,
+      cancelledAt: null,
     });
 
     expect(createMock).toHaveBeenCalled();

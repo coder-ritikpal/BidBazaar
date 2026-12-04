@@ -13,14 +13,21 @@ import {
   getEnrolledAuctionsByUser,
   getWonAuctionsByUser,
   retryUnresolvedOrderCreation,
+  getAdminAuctions,
+  getAdminAuctionBids,
+  adminCancelAuction,
 } from "../controllers/auction.controller.js";
-import { authMiddleware, optionalAuthMiddleware } from "../middlewares/auth.middleware.js";
+import { adminOnly, authMiddleware, optionalAuthMiddleware } from "../middlewares/auth.middleware.js";
 import { internalAuthMiddleware } from "../middlewares/internalAuth.middleware.js";
 
 const router = express.Router();
 
 router.post("/", internalAuthMiddleware, createAuction);
 router.get("/", getAuctions);
+router.get("/admin", authMiddleware, adminOnly, getAdminAuctions);
+router.post("/admin/retry-unresolved", authMiddleware, adminOnly, retryUnresolvedOrderCreation);
+router.get("/admin/:auctionId/bids", authMiddleware, adminOnly, getAdminAuctionBids);
+router.patch("/admin/:auctionId/cancel", authMiddleware, adminOnly, adminCancelAuction);
 router.get("/enrolled/by-user", authMiddleware, getEnrolledAuctionsByUser);
 router.get("/won/by-user", authMiddleware, getWonAuctionsByUser);
 router.post("/internal/orders/retry-unresolved", internalAuthMiddleware, retryUnresolvedOrderCreation);

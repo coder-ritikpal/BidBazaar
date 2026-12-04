@@ -7,6 +7,7 @@ import config from "../config/config.js";
 import { AUCTION_DURATION_UNITS } from "../constants/auction.constants.js";
 import { getCache, setCache, clearCache } from "../cache/redis.js";
 import {
+  AUCTION_EFFECTIVE_END_TIME_EXPR,
   ensureMinAuctionDuration,
   isValidDurationUnit,
   getAuctionEndTime,
@@ -15,6 +16,21 @@ import {
 } from "../utils/auction.utils.js";
 
 const clearAuctionCache = () => clearCache("all_auctions:*");
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const clearAuctionBidState = async (auction) => {
+  if (typeof bidModel.deleteMany === "function") {
+    await bidModel.deleteMany({ auctionId: auction._id });
+  }
+  auction.totalBids = 0;
+  auction.uniqueBidders = [];
+  auction.winnerId = undefined;
+  auction.winningBidId = undefined;
+  if (auction.startingPrice !== undefined) {
+    auction.currentPrice = auction.startingPrice;
+  }
+  await clearCache(`rate_limit:bid:${auction._id}:*`);
+};
 
 /**
  * Triggers automatic order creation in the Cart service for a won auction.
@@ -181,7 +197,10 @@ export const processAuctionTransitions = async (auction) => {
  * Creates a new auction linked to a product.
  */
 export const createAuction = async (body) => {
-  const existingAuction = await auctionModel.findOne({ productId: body.productId });
+  const existingAuction = await auctionModel.findOne({
+    productId: body.productId,
+    cancelledAt: null,
+  });
   if (existingAuction) {
     return {
       isExisting: true,
@@ -497,7 +516,12 @@ export const moderateAuction = async (auctionId, body = {}, io = null) => {
       throw error;
     }
     auction.cancelledAt = new Date();
+    auction.cancelReason = body.reason || "Removed by administrator";
+    if (body.adminId) {
+      auction.cancelledBy = body.adminId;
+    }
     auction.moderationStatus = "rejected";
+    await clearAuctionBidState(auction);
   } else {
     if (
       body.moderationStatus === "pending" ||
@@ -668,5 +692,218 @@ export const processUnresolvedOrders = async () => {
     triggerAutoCreateOrder(auction, 1, 0);
   }
   return unresolvedAuctions.length;
+};
+
+const ADMIN_ELIGIBLE_AUCTION_FILTER = {
+  $or: [
+    { moderationStatus: { $nin: ["pending", "rejected"] } },
+    { cancelledAt: { $ne: null } },
+  ],
+};
+
+const buildAdminStatusFilter = (status, now) => {
+  switch (status) {
+    case "live":
+      return {
+        cancelledAt: null,
+        moderationStatus: { $nin: ["pending", "rejected"] },
+        startAuctionAt: { $lte: now },
+        $expr: { $gt: [AUCTION_EFFECTIVE_END_TIME_EXPR, now] },
+      };
+    case "upcoming":
+      return {
+        cancelledAt: null,
+        moderationStatus: { $nin: ["pending", "rejected"] },
+        startAuctionAt: { $gt: now },
+      };
+    case "ended":
+      return {
+        cancelledAt: null,
+        moderationStatus: { $nin: ["pending", "rejected"] },
+        $expr: { $lte: [AUCTION_EFFECTIVE_END_TIME_EXPR, now] },
+      };
+    case "cancelled":
+      return { cancelledAt: { $ne: null } };
+    case "unresolved":
+      return {
+        cancelledAt: null,
+        moderationStatus: { $nin: ["pending", "rejected"] },
+        winnerId: { $exists: true, $ne: null },
+        orderCreatedAt: null,
+        $expr: { $lte: [AUCTION_EFFECTIVE_END_TIME_EXPR, now] },
+      };
+    default:
+      return ADMIN_ELIGIBLE_AUCTION_FILTER;
+  }
+};
+
+/**
+ * Fetches paginated auctions with global lifecycle stats, search, and filters for Admin Console.
+ */
+export const getAdminAuctions = async ({
+  page = 1,
+  limit = 15,
+  search = "",
+  status = "",
+  category = "",
+  userIds = "",
+} = {}) => {
+  const pageNumber = Math.max(1, Number.parseInt(page, 10) || 1);
+  const pageSize = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 15));
+  const now = new Date();
+
+  const andConditions = [buildAdminStatusFilter(status, now)];
+
+  const trimmedCategory = typeof category === "string" ? category.trim() : "";
+  if (trimmedCategory) {
+    andConditions.push({ category: trimmedCategory });
+  }
+
+  const parsedUserIds = (
+    Array.isArray(userIds)
+      ? userIds
+      : typeof userIds === "string" && userIds.trim()
+        ? userIds.split(",")
+        : []
+  )
+    .map((id) => String(id).trim())
+    .filter((id) => mongoose.Types.ObjectId.isValid(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
+
+  const trimmedSearch = typeof search === "string" ? search.trim() : "";
+  if (trimmedSearch || parsedUserIds.length > 0) {
+    const searchOr = [];
+    if (trimmedSearch) {
+      const regex = new RegExp(escapeRegex(trimmedSearch), "i");
+      searchOr.push(
+        { title: regex },
+        { category: regex },
+        { brand: regex },
+      );
+      if (mongoose.Types.ObjectId.isValid(trimmedSearch)) {
+        const objectId = new mongoose.Types.ObjectId(trimmedSearch);
+        searchOr.push(
+          { _id: objectId },
+          { productId: objectId },
+          { sellerId: objectId },
+          { winnerId: objectId },
+        );
+      }
+    }
+    if (parsedUserIds.length > 0) {
+      searchOr.push(
+        { sellerId: { $in: parsedUserIds } },
+        { winnerId: { $in: parsedUserIds } },
+        { uniqueBidders: { $in: parsedUserIds } },
+      );
+    }
+    andConditions.push({ $or: searchOr });
+  }
+
+  const filter = andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
+  const sortOrder =
+    status === "upcoming"
+      ? { startAuctionAt: 1, _id: -1 }
+      : { createdAt: -1, _id: -1 };
+
+  const [auctions, total, totalAll, liveCount, upcomingCount, endedCount, cancelledCount, unresolvedCount] =
+    await Promise.all([
+      auctionModel
+        .find(filter)
+        .sort(sortOrder)
+        .skip((pageNumber - 1) * pageSize)
+        .limit(pageSize)
+        .lean(),
+      auctionModel.countDocuments(filter),
+      auctionModel.countDocuments(ADMIN_ELIGIBLE_AUCTION_FILTER),
+      auctionModel.countDocuments(buildAdminStatusFilter("live", now)),
+      auctionModel.countDocuments(buildAdminStatusFilter("upcoming", now)),
+      auctionModel.countDocuments(buildAdminStatusFilter("ended", now)),
+      auctionModel.countDocuments(buildAdminStatusFilter("cancelled", now)),
+      auctionModel.countDocuments(buildAdminStatusFilter("unresolved", now)),
+    ]);
+
+  const processedAuctions = await Promise.all(auctions.map((auction) => toAuctionResponse(auction)));
+
+  return {
+    auctions: processedAuctions,
+    stats: {
+      total: totalAll,
+      live: liveCount,
+      upcoming: upcomingCount,
+      ended: endedCount,
+      cancelled: cancelledCount,
+      unresolvedOrders: unresolvedCount,
+    },
+    pagination: {
+      page: pageNumber,
+      limit: pageSize,
+      total,
+      totalPages: Math.ceil(total / pageSize),
+    },
+  };
+};
+
+/**
+ * Force-cancels a live or upcoming auction by an administrator, clearing Redis cache
+ * and notifying connected viewers via Socket.IO.
+ */
+export const adminCancelAuction = async ({ auctionId, adminId, reason, io = null }) => {
+  if (!mongoose.Types.ObjectId.isValid(auctionId)) {
+    const error = new Error("Invalid auction ID format.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const trimmedReason = typeof reason === "string" ? reason.trim() : "";
+  if (!trimmedReason) {
+    const error = new Error("Cancellation reason is required.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const auction = await auctionModel.findById(auctionId);
+  if (!auction) {
+    const error = new Error("Auction not found.");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const currentStatus = getAuctionStatus(auction);
+  if (currentStatus === "cancelled") {
+    const error = new Error("Auction is already cancelled.");
+    error.statusCode = 400;
+    throw error;
+  }
+  if (currentStatus === "ended") {
+    const error = new Error("Ended auctions cannot be cancelled.");
+    error.statusCode = 409;
+    throw error;
+  }
+
+  auction.cancelledAt = new Date();
+  auction.cancelReason = trimmedReason;
+  auction.cancelledBy = adminId || null;
+  await clearAuctionBidState(auction);
+  await auction.save();
+  await clearAuctionCache();
+
+  if (io) {
+    io.to(String(auction._id)).emit("auction_cancelled", {
+      auctionId: String(auction._id),
+      reason: trimmedReason,
+    });
+  }
+
+  Promise.resolve(
+    publishToQueue("auction_cancelled", {
+      auctionId: String(auction._id),
+      productId: auction.productId ? String(auction.productId) : null,
+      sellerId: auction.sellerId ? String(auction.sellerId) : null,
+      reason: trimmedReason,
+    }),
+  ).catch((err) => console.error("Could not publish auction_cancelled to queue", err));
+
+  return toAuctionResponse(auction);
 };
 

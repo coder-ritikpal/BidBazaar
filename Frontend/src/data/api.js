@@ -159,4 +159,27 @@ export const adminRemoveProduct = async (productId, { reason, permanent = false 
   });
 };
 
+export const adminGetAuctions = async ({ page = 1, limit = 15, search = '', status = '', category = '' } = {}) => {
+  return api.get(`/dashboard/admin/auctions`, {
+    params: { page, limit, search, status, category },
+  });
+};
+
+export const adminGetAuctionBids = async (auctionId, { page = 1, limit = 50 } = {}) => {
+  return api.get(`/dashboard/admin/auctions/${auctionId}/bids`, {
+    params: { page, limit },
+  });
+};
+
+export const adminCancelAuction = async (auctionId, reason, allowResubmit = false) => {
+  return api.patch(`/dashboard/admin/auctions/${auctionId}/cancel`, {
+    reason,
+    allowResubmit: Boolean(allowResubmit),
+  });
+};
+
+export const adminRetryUnresolvedOrders = async () => {
+  return api.post(`/dashboard/admin/auctions/retry-unresolved`);
+};
+
 // Add other API functions as you create them

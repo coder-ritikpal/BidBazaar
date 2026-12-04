@@ -39,6 +39,8 @@ const productSchema = new mongoose.Schema({
   rejectionReason: { type: String, default: null },
   moderatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "user", default: null },
   moderatedAt: { type: Date, default: null },
+  cancelledAt: { type: Date, default: null },
+  cancelReason: { type: String, default: null },
   submittedAt: { type: Date, default: Date.now },
   images: [{
     url: String,

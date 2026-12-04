@@ -254,3 +254,61 @@ export const retryUnresolvedOrderCreation = async (_req, res) => {
     return res.status(500).json({ message: "Failed to retry unresolved orders." });
   }
 };
+
+export const getAdminAuctions = async (req, res) => {
+  try {
+    const result = await auctionService.getAdminAuctions(req.query);
+    return res.status(200).json({
+      message: "Admin auctions fetched successfully.",
+      ...result,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error fetching admin auctions:", error);
+    return res.status(500).json({ message: "Failed to fetch admin auctions." });
+  }
+};
+
+export const getAdminAuctionBids = async (req, res) => {
+  try {
+    const result = await bidService.getAdminAuctionBids({
+      auctionId: req.params.auctionId,
+      page: req.query.page,
+      limit: req.query.limit,
+    });
+    return res.status(200).json({
+      message: "Admin auction bids fetched successfully.",
+      ...result,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error fetching admin auction bids:", error);
+    return res.status(500).json({ message: "Failed to fetch auction bids." });
+  }
+};
+
+export const adminCancelAuction = async (req, res) => {
+  try {
+    const io = req.app?.get?.("io") || null;
+    const auction = await auctionService.adminCancelAuction({
+      auctionId: req.params.auctionId,
+      adminId: req.user?.id,
+      reason: req.body?.reason,
+      io,
+    });
+    return res.status(200).json({
+      message: "Auction force-cancelled successfully.",
+      auction,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error force-cancelling auction:", error);
+    return res.status(500).json({ message: "Failed to cancel auction." });
+  }
+};
