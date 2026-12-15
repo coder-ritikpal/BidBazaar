@@ -48,6 +48,28 @@ export const verifyPayment = async (req, res) => {
   }
 };
 
+export const markPaymentFailed = async (req, res) => {
+  const { orderId, razorpayOrderId, razorpayPaymentId, failureReason } = req.body || {};
+  const userId = req.user?.id;
+
+  try {
+    const payment = await paymentService.markPaymentFailed({
+      orderId,
+      userId,
+      razorpayOrderId,
+      razorpayPaymentId,
+      failureReason,
+    });
+    return res.status(200).json({ message: "Payment failure recorded.", payment });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error recording payment failure:", error);
+    return res.status(500).json({ message: "Failed to record payment failure." });
+  }
+};
+
 export const razorpayWebhook = async (req, res) => {
   try {
     const signature = req.headers["x-razorpay-signature"];

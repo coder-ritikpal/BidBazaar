@@ -5,8 +5,10 @@ import { useCartStore } from '@/store/cartStore';
 import { useAuthStore } from '@/store/authStore';
 import { getMyOrdersStyles } from '@/styles/dashboard/myOrdersStyles';
 import { Button } from '@/components/ui/button';
-import { ShoppingCart, RefreshCw, CreditCard, Truck } from 'lucide-react';
+import { ShoppingCart, RefreshCw, CreditCard, Truck, ShieldCheck, Copy } from 'lucide-react';
 import { toast } from 'react-toastify';
+
+const isRazorpayTestMode = String(import.meta.env.VITE_RAZORPAY_KEY_ID || '').startsWith('rzp_test_');
 
 const MyOrders = () => {
   const { theme } = useThemeStore();
@@ -66,6 +68,15 @@ const MyOrders = () => {
 
   const pendingPaymentOrders = myOrders.filter(o => o.status === 'pending_payment');
   const processedOrders = myOrders.filter(o => o.status !== 'pending_payment');
+
+  const handleCopyTestUpi = async (upiId) => {
+    try {
+      await navigator.clipboard?.writeText(upiId);
+      toast.success(`Copied test UPI ID: ${upiId}`);
+    } catch {
+      toast.info(`Use test UPI ID: ${upiId}`);
+    }
+  };
 
   const renderOrderList = (orders, isPending) => {
     if (orders.length === 0) {
@@ -199,6 +210,43 @@ const MyOrders = () => {
           <div className="space-y-12">
             <section>
               <h2 className={styles.sectionTitle}>Awaiting Payment ({pendingPaymentOrders.length})</h2>
+              {isRazorpayTestMode && pendingPaymentOrders.length > 0 && (
+                <div
+                  className={`mb-4 rounded-xl border p-4 text-xs sm:text-sm ${
+                    theme === 'dark'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <ShieldCheck className="h-5 w-5 text-emerald-500 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-semibold">
+                          Razorpay Test Mode Active — No Real Money Will Be Charged
+                        </p>
+                        <p className="text-xs opacity-90 mt-0.5">
+                          To test checkout safely, click <strong>Pay Now</strong>, choose <strong>UPI</strong>, and enter Razorpay&apos;s sandbox ID{' '}
+                          <code className="font-mono font-semibold px-1 py-0.5 rounded bg-black/15">success@razorpay</code>{' '}
+                          (or <code className="font-mono font-semibold px-1 py-0.5 rounded bg-black/15">failure@razorpay</code> to test retry after failure).
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyTestUpi('success@razorpay')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border shrink-0 transition-colors ${
+                        theme === 'dark'
+                          ? 'border-emerald-400/40 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-100'
+                          : 'border-emerald-300 bg-white hover:bg-emerald-100 text-emerald-800'
+                      }`}
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Copy success@razorpay</span>
+                    </button>
+                  </div>
+                </div>
+              )}
               {renderOrderList(pendingPaymentOrders, true)}
             </section>
             <section>

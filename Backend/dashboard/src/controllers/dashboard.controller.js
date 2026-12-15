@@ -301,6 +301,16 @@ export const verifyPayment = async (req, res) => {
   }
 };
 
+export const markPaymentFailedBFF = async (req, res) => {
+  try {
+    const url = new URL("/api/payments/mark-failed", config.PAYMENT_SERVICE_URL);
+    const data = await forwardRequest(req, url);
+    return res.status(200).json(data);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json(toPublicError(error));
+  }
+};
+
 // --- Auth Service Proxies ---
 
 export const registerUserBFF = async (req, res) => {
@@ -825,6 +835,7 @@ export const getAdminOrdersBFF = async (req, res) => {
               razorpayPaymentId: payment.razorpayPaymentId,
               amount: payment.amount,
               status: payment.status,
+              failureReason: payment.failureReason || null,
               createdAt: payment.createdAt,
               updatedAt: payment.updatedAt,
             }

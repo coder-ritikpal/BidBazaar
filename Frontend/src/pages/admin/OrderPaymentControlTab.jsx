@@ -399,7 +399,7 @@ const OrderPaymentControlTab = ({
           >
             <option value="">All Orders</option>
             <option value="pending_payment">Pending Payment (In Cart)</option>
-            <option value="cancelled_unpaid">Expired Unpaid (24h+)</option>
+            <option value="cancelled_unpaid">Expired Unpaid (7d+)</option>
             <option value="paid">Paid (Awaiting Ship)</option>
             <option value="overdue_shipment">Delayed Shipment (48h+)</option>
             <option value="payment_mismatch">Payment Mismatches</option>
@@ -875,6 +875,12 @@ const OrderPaymentControlTab = ({
                     <span className="opacity-60">Last Updated: </span>
                     {formatAdminDateTime(inspectOrder.payment.updatedAt, { includeSeconds: true })}
                   </p>
+                  {inspectOrder.payment.failureReason && (
+                    <p className="sm:col-span-2 text-rose-400">
+                      <span className="opacity-80 font-semibold">Failure Reason: </span>
+                      {inspectOrder.payment.failureReason}
+                    </p>
+                  )}
                 </div>
               ) : (
                 <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>

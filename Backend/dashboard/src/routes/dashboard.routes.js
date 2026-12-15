@@ -19,6 +19,7 @@ import {
   shipOrder,
   createPaymentOrder,
   verifyPayment,
+  markPaymentFailedBFF,
   updateProfile,
   getAllAuctions,
   registerUserBFF,
@@ -132,6 +133,7 @@ router.post("/orders/:orderId/deliver", authMiddleware, nonAdminMiddleware, conf
 // Payment Service
 router.post("/payments/create-order", authMiddleware, nonAdminMiddleware, createPaymentOrder);
 router.post("/payments/verify", authMiddleware, nonAdminMiddleware, verifyPayment);
+router.post("/payments/mark-failed", authMiddleware, nonAdminMiddleware, markPaymentFailedBFF);
 
 // Admin Routes (Auth Service Proxy)
 router.get("/admin/users", authMiddleware, adminMiddleware, getAdminUsersBFF);

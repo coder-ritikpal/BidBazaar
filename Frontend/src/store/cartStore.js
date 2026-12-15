@@ -148,7 +148,7 @@ export const useCartStore = create((set, get) => ({
           }
         },
         prefill: {
-          name: `${user.fullName.firstName} ${user.fullName.lastName}`,
+          name: [user.fullName?.firstName, user.fullName?.lastName].filter(Boolean).join(' ') || 'BidBazaar User',
           email: user.email,
           contact: user.phoneNumber || '',
         },
@@ -158,7 +158,18 @@ export const useCartStore = create((set, get) => ({
       };
 
       const rzp = new window.Razorpay(options);
-      rzp.on('payment.failed', (response) => toast.error(`Payment Failed: ${response.error.description}`));
+      rzp.on('payment.failed', (response) => {
+        const reason = response?.error?.description || 'Payment failed in checkout.';
+        toast.error(`Payment Failed: ${reason}`);
+        api
+          .post('/dashboard/payments/mark-failed', {
+            orderId: order._id,
+            razorpayOrderId: response?.error?.metadata?.order_id || razorpayOrder.id,
+            razorpayPaymentId: response?.error?.metadata?.payment_id,
+            failureReason: reason,
+          })
+          .catch(() => {});
+      });
       rzp.open();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to initiate payment.');
