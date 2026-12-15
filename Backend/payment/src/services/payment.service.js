@@ -233,3 +233,115 @@ export const handleRazorpayWebhook = async ({ rawBody, signature, event, payload
   return true;
 };
 
+const parseStringList = (rawValue) => {
+  const values = Array.isArray(rawValue)
+    ? rawValue
+    : typeof rawValue === "string" && rawValue.trim()
+      ? rawValue.split(",")
+      : [];
+
+  return [...new Set(values.map((v) => String(v).trim()).filter(Boolean))].slice(0, 100);
+};
+
+/**
+ * Fetches Razorpay payment records and aggregate payment stats for the Admin Console.
+ */
+export const getAdminPayments = async ({
+  orderIds = "",
+  status = "",
+  limit = 100,
+  includeCapturedIds = "",
+} = {}) => {
+  const uniqueOrderIds = parseStringList(orderIds);
+  const trimmedStatus = typeof status === "string" ? status.trim() : "";
+  const maxRows = Math.min(200, Math.max(1, Number.parseInt(limit, 10) || 100));
+
+  const query = {};
+  if (uniqueOrderIds.length > 0) {
+    query.orderId = { $in: uniqueOrderIds };
+  }
+  if (trimmedStatus) {
+    query.status = trimmedStatus;
+  }
+
+  const shouldIncludeCapturedIds = includeCapturedIds === true || includeCapturedIds === "true";
+
+  const [
+    payments,
+    totalCount,
+    createdCount,
+    capturedCount,
+    failedCount,
+    revenueRows,
+    capturedRows,
+  ] = await Promise.all([
+    Payment.find(query).sort({ updatedAt: -1, _id: -1 }).limit(maxRows).lean(),
+    Payment.countDocuments({}),
+    Payment.countDocuments({ status: "created" }),
+    Payment.countDocuments({ status: "captured" }),
+    Payment.countDocuments({ status: "failed" }),
+    typeof Payment.aggregate === "function"
+      ? Payment.aggregate([
+          { $match: { status: "captured" } },
+          { $group: { _id: null, totalCapturedPaise: { $sum: "$amount" } } },
+        ])
+      : Promise.resolve([]),
+    shouldIncludeCapturedIds
+      ? Payment.find({ status: "captured" }, { orderId: 1, _id: 0 })
+          .sort({ updatedAt: -1 })
+          .limit(500)
+          .lean()
+      : Promise.resolve([]),
+  ]);
+
+  const totalCapturedPaise = revenueRows?.[0]?.totalCapturedPaise || 0;
+
+  return {
+    payments,
+    stats: {
+      total: totalCount,
+      created: createdCount,
+      captured: capturedCount,
+      failed: failedCount,
+      totalCapturedPaise,
+    },
+    ...(shouldIncludeCapturedIds
+      ? { capturedOrderIds: capturedRows.map((row) => row.orderId).filter(Boolean) }
+      : {}),
+  };
+};
+
+/**
+ * Reconciles a captured Razorpay payment by notifying the Cart service to mark the order as paid.
+ */
+export const reconcileAdminPayment = async ({ orderId }) => {
+  if (!orderId || !String(orderId).trim()) {
+    const error = new Error("Order ID is required.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const payment = await Payment.findOne({ orderId: String(orderId).trim() });
+  if (!payment) {
+    const error = new Error("No payment record found for this order.");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (payment.status !== "captured") {
+    const error = new Error(
+      `Only captured payments can be reconciled. Current payment status: ${payment.status}.`,
+    );
+    error.statusCode = 409;
+    throw error;
+  }
+
+  await notifyCartServiceOrderPaid({
+    internalOrderId: payment.orderId,
+    userId: payment.userId,
+    service: "payment-service-reconcile",
+  });
+
+  return payment;
+};
+

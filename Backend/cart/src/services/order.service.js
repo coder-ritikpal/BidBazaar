@@ -1,6 +1,48 @@
+import mongoose from "mongoose";
 import orderModel from "../models/order.model.js";
 import { publishToQueue } from "../broker/publisher.js";
 import { fetchAuctionFromService } from "./auctionClient.service.js";
+
+const OVERDUE_SHIPMENT_MS = 48 * 60 * 60 * 1000;
+const ADMIN_ORDER_STATUSES = new Set([
+  "pending_payment",
+  "paid",
+  "shipped",
+  "delivered",
+  "cancelled",
+  "cancelled_unpaid",
+]);
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const parseObjectIdList = (rawIds) => {
+  const items = Array.isArray(rawIds)
+    ? rawIds
+    : typeof rawIds === "string" && rawIds.trim()
+      ? rawIds.split(",")
+      : [];
+
+  return items
+    .map((id) => String(id).trim())
+    .filter((id) => mongoose.Types.ObjectId.isValid(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
+};
+
+const buildAdminOrderStatusFilter = (status, overdueCutoff, capturedOrderIds) => {
+  if (ADMIN_ORDER_STATUSES.has(status)) {
+    return { status };
+  }
+  if (status === "overdue_shipment") {
+    return { status: "paid", updatedAt: { $lte: overdueCutoff } };
+  }
+  if (status === "payment_mismatch") {
+    return {
+      _id: { $in: capturedOrderIds },
+      status: { $in: ["pending_payment", "cancelled_unpaid"] },
+    };
+  }
+  return {};
+};
 
 /**
  * Fetches all orders won by the authenticated buyer, backfilling details if needed.
@@ -271,7 +313,7 @@ export const payForOrder = async ({ orderId, userId, service }) => {
     throw error;
   }
 
-  if (!["payment-service", "payment-service-webhook"].includes(service)) {
+  if (!["payment-service", "payment-service-webhook", "payment-service-reconcile"].includes(service)) {
     const error = new Error("Only the payment service can confirm payment.");
     error.statusCode = 403;
     throw error;
@@ -420,5 +462,273 @@ export const confirmDelivery = async ({ orderId, buyerId }) => {
   }
 
   return order;
+};
+
+/**
+ * Fetches paginated cart/orders with global fulfillment stats, search, and buyer unpaid counts for Admin Console.
+ */
+export const getAdminOrders = async ({
+  page = 1,
+  limit = 15,
+  search = "",
+  status = "",
+  userIds = "",
+  capturedOrderIds = "",
+} = {}) => {
+  const pageNumber = Math.max(1, Number.parseInt(page, 10) || 1);
+  const pageSize = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 15));
+  const now = new Date();
+  const overdueCutoff = new Date(now.getTime() - OVERDUE_SHIPMENT_MS);
+
+  const parsedUserIds = parseObjectIdList(userIds);
+  const parsedCapturedOrderIds = parseObjectIdList(capturedOrderIds);
+  const trimmedStatus = typeof status === "string" ? status.trim() : "";
+
+  const andConditions = [];
+  const statusFilter = buildAdminOrderStatusFilter(trimmedStatus, overdueCutoff, parsedCapturedOrderIds);
+  if (Object.keys(statusFilter).length > 0) {
+    andConditions.push(statusFilter);
+  }
+
+  const trimmedSearch = typeof search === "string" ? search.trim() : "";
+  if (trimmedSearch || parsedUserIds.length > 0) {
+    const searchOr = [];
+    if (trimmedSearch) {
+      const regex = new RegExp(escapeRegex(trimmedSearch), "i");
+      searchOr.push(
+        { "itemDetails.title": regex },
+        { trackingNumber: regex },
+        { shippingProvider: regex },
+        { cancelReason: regex },
+      );
+      if (mongoose.Types.ObjectId.isValid(trimmedSearch)) {
+        const objectId = new mongoose.Types.ObjectId(trimmedSearch);
+        searchOr.push(
+          { _id: objectId },
+          { auctionId: objectId },
+          { productId: objectId },
+          { sellerId: objectId },
+          { winnerId: objectId },
+        );
+      }
+    }
+    if (parsedUserIds.length > 0) {
+      searchOr.push(
+        { sellerId: { $in: parsedUserIds } },
+        { winnerId: { $in: parsedUserIds } },
+      );
+    }
+    andConditions.push({ $or: searchOr });
+  }
+
+  const filter = andConditions.length === 0
+    ? {}
+    : andConditions.length === 1
+      ? andConditions[0]
+      : { $and: andConditions };
+
+  const sortOrder = trimmedStatus === "overdue_shipment"
+    ? { updatedAt: 1, _id: -1 }
+    : { createdAt: -1, _id: -1 };
+
+  const [
+    orders,
+    total,
+    totalAll,
+    pendingPaymentCount,
+    cancelledUnpaidCount,
+    paidCount,
+    shippedCount,
+    deliveredCount,
+    cancelledCount,
+    overdueShipmentCount,
+    paymentMismatchCount,
+  ] = await Promise.all([
+    orderModel
+      .find(filter)
+      .sort(sortOrder)
+      .skip((pageNumber - 1) * pageSize)
+      .limit(pageSize)
+      .lean(),
+    orderModel.countDocuments(filter),
+    orderModel.countDocuments({}),
+    orderModel.countDocuments({ status: "pending_payment" }),
+    orderModel.countDocuments({ status: "cancelled_unpaid" }),
+    orderModel.countDocuments({ status: "paid" }),
+    orderModel.countDocuments({ status: "shipped" }),
+    orderModel.countDocuments({ status: "delivered" }),
+    orderModel.countDocuments({ status: "cancelled" }),
+    orderModel.countDocuments({ status: "paid", updatedAt: { $lte: overdueCutoff } }),
+    parsedCapturedOrderIds.length > 0
+      ? orderModel.countDocuments({
+          _id: { $in: parsedCapturedOrderIds },
+          status: { $in: ["pending_payment", "cancelled_unpaid"] },
+        })
+      : Promise.resolve(0),
+  ]);
+
+  const pageWinnerIds = [...new Set(orders.map((o) => o.winnerId).filter(Boolean).map(String))]
+    .filter((id) => mongoose.Types.ObjectId.isValid(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
+
+  const unpaidStrikeMap = new Map();
+  if (pageWinnerIds.length > 0 && typeof orderModel.aggregate === "function") {
+    const unpaidRows = await orderModel.aggregate([
+      { $match: { winnerId: { $in: pageWinnerIds }, status: "cancelled_unpaid" } },
+      { $group: { _id: "$winnerId", count: { $sum: 1 } } },
+    ]);
+    for (const row of unpaidRows || []) {
+      unpaidStrikeMap.set(String(row._id), row.count);
+    }
+  }
+
+  const enrichedOrders = orders.map((order) => {
+    const paidTimestamp = new Date(order.updatedAt || order.createdAt).getTime();
+    return {
+      ...order,
+      buyerUnpaidCount: unpaidStrikeMap.get(String(order.winnerId)) || 0,
+      isOverdueShipment: order.status === "paid" && paidTimestamp <= overdueCutoff.getTime(),
+    };
+  });
+
+  return {
+    orders: enrichedOrders,
+    stats: {
+      total: totalAll,
+      pending_payment: pendingPaymentCount,
+      cancelled_unpaid: cancelledUnpaidCount,
+      paid: paidCount,
+      shipped: shippedCount,
+      delivered: deliveredCount,
+      cancelled: cancelledCount,
+      overdueShipment: overdueShipmentCount,
+      paymentMismatches: paymentMismatchCount,
+    },
+    pagination: {
+      page: pageNumber,
+      limit: pageSize,
+      total,
+      totalPages: Math.ceil(total / pageSize),
+    },
+  };
+};
+
+/**
+ * Cancels an unpaid order as an administrator. Paid, shipped, or delivered orders cannot be cancelled.
+ */
+export const adminCancelOrder = async ({ orderId, adminId, reason }) => {
+  if (!mongoose.Types.ObjectId.isValid(orderId)) {
+    const error = new Error("Invalid order ID format.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const trimmedReason = typeof reason === "string" ? reason.trim() : "";
+  if (!trimmedReason) {
+    const error = new Error("Cancellation reason is required.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const order = await orderModel.findById(orderId);
+  if (!order) {
+    const error = new Error("Order not found.");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (order.status === "cancelled") {
+    const error = new Error("Order is already cancelled.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (["paid", "shipped", "delivered"].includes(order.status)) {
+    const error = new Error("Paid, shipped, or delivered orders cannot be cancelled.");
+    error.statusCode = 409;
+    throw error;
+  }
+
+  const cancelledOrder = await orderModel.findOneAndUpdate(
+    {
+      _id: orderId,
+      status: { $in: ["pending_payment", "cancelled_unpaid"] },
+    },
+    {
+      $set: {
+        status: "cancelled",
+        cancelReason: trimmedReason,
+        cancelledBy: adminId || null,
+        cancelledAt: new Date(),
+      },
+    },
+    { new: true },
+  );
+
+  if (!cancelledOrder) {
+    const error = new Error("Order status changed before cancellation could be applied.");
+    error.statusCode = 409;
+    throw error;
+  }
+
+  return cancelledOrder;
+};
+
+/**
+ * Sends a shipping reminder email event to the seller for a paid order awaiting shipment.
+ */
+export const adminRemindSellerToShip = async ({ orderId, adminId, note = "" }) => {
+  if (!mongoose.Types.ObjectId.isValid(orderId)) {
+    const error = new Error("Invalid order ID format.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const order = await orderModel.findById(orderId);
+  if (!order) {
+    const error = new Error("Order not found.");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (order.status !== "paid") {
+    const error = new Error("Shipping reminders can only be sent for paid orders awaiting shipment.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const updatedOrder = await orderModel.findOneAndUpdate(
+    { _id: orderId, status: "paid" },
+    {
+      $set: { lastShipReminderAt: new Date() },
+      $inc: { shipReminderCount: 1 },
+    },
+    { new: true },
+  );
+
+  if (!updatedOrder) {
+    const error = new Error("Order is no longer awaiting shipment.");
+    error.statusCode = 409;
+    throw error;
+  }
+
+  const trimmedNote = typeof note === "string" ? note.trim() : "";
+
+  try {
+    await publishToQueue("seller_ship_reminder", {
+      orderId: String(updatedOrder._id),
+      auctionId: String(updatedOrder.auctionId),
+      sellerId: String(updatedOrder.sellerId),
+      winnerId: String(updatedOrder.winnerId),
+      itemTitle: updatedOrder.itemDetails?.title || "Auction Item",
+      amount: updatedOrder.amount,
+      note: trimmedNote || undefined,
+      adminId: adminId ? String(adminId) : undefined,
+    });
+  } catch (pubErr) {
+    console.error("[Cart Service] Failed to publish seller_ship_reminder event:", pubErr);
+  }
+
+  return updatedOrder;
 };
 

@@ -174,3 +174,59 @@ export const confirmDelivery = async (req, res) => {
     return res.status(500).json({ message: "Failed to confirm delivery." });
   }
 };
+
+export const getAdminOrders = async (req, res) => {
+  try {
+    const result = await orderService.getAdminOrders(req.query);
+    return res.status(200).json({
+      message: "Admin orders fetched successfully.",
+      ...result,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error fetching admin orders:", error);
+    return res.status(500).json({ message: "Failed to fetch admin orders." });
+  }
+};
+
+export const adminCancelOrder = async (req, res) => {
+  try {
+    const order = await orderService.adminCancelOrder({
+      orderId: req.params.orderId,
+      adminId: req.user?.id,
+      reason: req.body?.reason,
+    });
+    return res.status(200).json({
+      message: "Unpaid order cancelled successfully.",
+      order,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error cancelling order as admin:", error);
+    return res.status(500).json({ message: "Failed to cancel order." });
+  }
+};
+
+export const adminRemindSellerToShip = async (req, res) => {
+  try {
+    const order = await orderService.adminRemindSellerToShip({
+      orderId: req.params.orderId,
+      adminId: req.user?.id,
+      note: req.body?.note,
+    });
+    return res.status(200).json({
+      message: "Shipping reminder queued for the seller.",
+      order,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error sending seller ship reminder:", error);
+    return res.status(500).json({ message: "Failed to notify seller." });
+  }
+};
