@@ -83,6 +83,17 @@ export const createPaymentOrder = async ({ orderId, userId, authHeader }) => {
 
   const razorpayOrder = await razorpayInstance.orders.create(options);
 
+  if (existingPayment) {
+    existingPayment.razorpayOrderId = razorpayOrder.id;
+    existingPayment.razorpayPaymentId = undefined;
+    existingPayment.razorpaySignature = undefined;
+    existingPayment.failureReason = undefined;
+    existingPayment.amount = options.amount;
+    existingPayment.status = "created";
+    await existingPayment.save();
+    return toRazorpayOrderResponse(existingPayment);
+  }
+
   try {
     const payment = await Payment.create({
       orderId,
@@ -102,6 +113,17 @@ export const createPaymentOrder = async ({ orderId, userId, authHeader }) => {
       conflictError.statusCode = 409;
       throw conflictError;
     }
+    if (payment.status === "created") {
+      return toRazorpayOrderResponse(payment);
+    }
+
+    payment.razorpayOrderId = razorpayOrder.id;
+    payment.razorpayPaymentId = undefined;
+    payment.razorpaySignature = undefined;
+    payment.failureReason = undefined;
+    payment.amount = options.amount;
+    payment.status = "created";
+    await payment.save();
     return toRazorpayOrderResponse(payment);
   }
 };
@@ -157,9 +179,62 @@ export const verifyPayment = async ({
   payment.status = "captured";
   payment.razorpayPaymentId = razorpayPaymentId;
   payment.razorpaySignature = razorpaySignature;
+  payment.failureReason = undefined;
   await payment.save();
 
   return true;
+};
+
+/**
+ * Records a checkout failure reported by the client modal for an active 'created' payment intent.
+ */
+export const markPaymentFailed = async ({
+  orderId,
+  userId,
+  razorpayOrderId,
+  razorpayPaymentId,
+  failureReason,
+}) => {
+  if (!orderId || !razorpayOrderId) {
+    const error = new Error("Order ID and Razorpay order ID are required.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const payment = await Payment.findOne({ orderId, razorpayOrderId });
+  if (!payment) {
+    const error = new Error("Payment intent not found.");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (payment.userId !== userId) {
+    const error = new Error("You are not authorized to update this payment.");
+    error.statusCode = 403;
+    throw error;
+  }
+
+  if (payment.status === "captured") {
+    const error = new Error("Payment was already captured and cannot be marked as failed.");
+    error.statusCode = 409;
+    throw error;
+  }
+
+  const trimmedReason = typeof failureReason === "string" ? failureReason.trim().slice(0, 300) : "";
+
+  const updatedPayment = await Payment.findOneAndUpdate(
+    { _id: payment._id, status: "created" },
+    {
+      $set: {
+        status: "failed",
+        ...(razorpayPaymentId ? { razorpayPaymentId } : {}),
+        ...(trimmedReason ? { failureReason: trimmedReason } : {}),
+      },
+    },
+    { returnDocument: "after" },
+  );
+
+  return updatedPayment || payment;
 };
 
 /**
@@ -212,6 +287,7 @@ export const handleRazorpayWebhook = async ({ rawBody, signature, event, payload
 
       if (payment.status !== "captured") {
         payment.status = "captured";
+        payment.failureReason = undefined;
         if (event === "payment.captured") {
           payment.razorpayPaymentId = entity.id;
         }
@@ -227,6 +303,30 @@ export const handleRazorpayWebhook = async ({ rawBody, signature, event, payload
       console.log(`[Webhook] Successfully processed ${event} for order ${internalOrderId}.`);
     } else {
       console.warn(`[Webhook] Missing internal orderId or userId in notes for event ${event}.`);
+    }
+  } else if (event === "payment.failed") {
+    const entity = payload?.payment?.entity;
+    const internalOrderId = entity?.notes?.orderId;
+    const razorpayOrderId = entity?.order_id;
+    const reason =
+      entity?.error_description || entity?.error_reason || "Payment failed at gateway.";
+
+    if (razorpayOrderId) {
+      const query = internalOrderId
+        ? { orderId: internalOrderId, razorpayOrderId }
+        : { razorpayOrderId };
+      const payment = await Payment.findOne(query);
+
+      if (payment && payment.status !== "captured") {
+        payment.status = "failed";
+        if (entity?.id) {
+          payment.razorpayPaymentId = entity.id;
+        }
+        payment.failureReason = String(reason).slice(0, 300);
+        await payment.save();
+      }
+    } else {
+      console.warn("[Webhook] Missing razorpay order_id on payment.failed event.");
     }
   }
 

@@ -198,6 +198,22 @@ describe("dashboard proxy routes", () => {
     );
   });
 
+  test("forwards payment failure reporting with authentication", async () => {
+    global.fetch.mockResolvedValueOnce(response({ message: "Payment failure recorded." }));
+
+    const res = await request(app)
+      .post("/api/dashboard/payments/mark-failed")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ orderId: "order-1", razorpayOrderId: "rzp_1", failureReason: "UPI declined" });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ message: "Payment failure recorded." });
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.objectContaining({ href: "http://localhost:3005/api/payments/mark-failed" }),
+      expect.objectContaining({ method: "POST", headers: expect.objectContaining({ Authorization: `Bearer ${token}` }) }),
+    );
+  });
+
   test("forwards the current user's listed inventory", async () => {
     global.fetch.mockResolvedValueOnce(response({ products: [{ id: "product-1" }] }));
 

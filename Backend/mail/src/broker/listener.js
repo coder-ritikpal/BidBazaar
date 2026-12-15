@@ -95,7 +95,7 @@ function startListener() {
     <h1 style="color: #16a34a;">🎉 Congratulations! You Won!</h1>
     <p>Hello <strong>${name}</strong>,</p>
     <p>Amazing news! You won the auction for <strong>Rs. ${price}</strong>.</p>
-    <p>The item has been automatically added to your cart as an unpaid order. Please proceed to checkout within the next 24 hours to secure your item.</p>
+    <p>The item has been automatically added to your cart as an unpaid order. Please proceed to checkout within the next 7 days to secure your item.</p>
     <br/>
     <p>Thank you for using BidBazaar!</p>
     <p>Cheers,<br/><strong>The BidBazaar Team</strong></p>

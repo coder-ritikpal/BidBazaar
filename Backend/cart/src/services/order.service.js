@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import orderModel from "../models/order.model.js";
 import { publishToQueue } from "../broker/publisher.js";
 import { fetchAuctionFromService } from "./auctionClient.service.js";
+import { getOrderPaymentExpiresAt } from "../constants/order.constants.js";
 
 const OVERDUE_SHIPMENT_MS = 48 * 60 * 60 * 1000;
 const ADMIN_ORDER_STATUSES = new Set([
@@ -196,7 +197,7 @@ export const createOrder = async ({ auctionId, userId }) => {
         {
           $set: {
             status: "pending_payment",
-            paymentExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+            paymentExpiresAt: getOrderPaymentExpiresAt(),
           },
         },
         { new: true },
@@ -238,7 +239,7 @@ export const createOrder = async ({ auctionId, userId }) => {
     winnerId: auction.winnerId,
     amount: auction.currentPrice,
     status: "pending_payment",
-    paymentExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    paymentExpiresAt: getOrderPaymentExpiresAt(),
     itemDetails: {
       title: auction.title || "Untitled Item",
       image: auction.images?.[0]?.url || null,
@@ -290,7 +291,7 @@ export const autoCreateOrder = async ({ auctionId }) => {
     winnerId: auction.winnerId,
     amount: auction.currentPrice,
     status: "pending_payment",
-    paymentExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    paymentExpiresAt: getOrderPaymentExpiresAt(),
     itemDetails: {
       title: auction.title || "Untitled Item",
       image: auction.images?.[0]?.url || null,

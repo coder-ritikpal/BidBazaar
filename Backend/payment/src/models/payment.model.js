@@ -37,6 +37,9 @@ const paymentSchema = new mongoose.Schema(
       required: true,
       default: 'created',
     },
+    failureReason: {
+      type: String,
+    },
   },
   { timestamps: true }
 );

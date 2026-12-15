@@ -2,6 +2,7 @@ import express from "express";
 import {
   createOrder,
   verifyPayment,
+  markPaymentFailed,
   razorpayWebhook,
   getAdminPayments,
   reconcileAdminPayment,
@@ -15,6 +16,7 @@ router.post("/admin/:orderId/reconcile", authMiddleware, adminOnly, reconcileAdm
 
 router.post("/create-order", authMiddleware, createOrder);
 router.post("/verify", authMiddleware, verifyPayment);
+router.post("/mark-failed", authMiddleware, markPaymentFailed);
 router.post("/webhook", razorpayWebhook);
 
 export default router;

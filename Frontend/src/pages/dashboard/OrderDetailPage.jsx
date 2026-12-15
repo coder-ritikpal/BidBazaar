@@ -6,8 +6,10 @@ import { useAuthStore } from '@/store/authStore';
 import { getOrderDetailStyles } from '@/styles/dashboard/orderDetailStyles';
 import { Button } from '@/components/ui/button';
 import { toast } from 'react-toastify';
-import { CheckCircle, CreditCard, Package, Truck, Home, ArrowLeft } from 'lucide-react';
+import { CheckCircle, CreditCard, Package, Truck, Home, ArrowLeft, ShieldCheck } from 'lucide-react';
 import { formatDate } from '@/lib/auctionStatus';
+
+const isRazorpayTestMode = String(import.meta.env.VITE_RAZORPAY_KEY_ID || '').startsWith('rzp_test_');
 
 const OrderDetailPage = () => {
   const { orderId } = useParams();
@@ -129,6 +131,29 @@ const OrderDetailPage = () => {
                 </div>
               </div>
             </div>
+            {isBuyer && order.status === 'pending_payment' && isRazorpayTestMode && (
+              <div
+                className={`mt-4 rounded-xl border p-4 text-xs sm:text-sm ${
+                  theme === 'dark'
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                }`}
+              >
+                <div className="flex items-start gap-2.5">
+                  <ShieldCheck className="h-5 w-5 text-emerald-500 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-semibold">Test Mode Checkout — Zero Real Charges</p>
+                    <p className="text-xs opacity-90 mt-0.5">
+                      Go to{' '}
+                      <Link to="/orders" className="underline font-semibold">
+                        My Cart &amp; Orders
+                      </Link>{' '}
+                      and pay safely using Razorpay sandbox UPI <code className="font-mono font-semibold">success@razorpay</code>.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
             {isBuyer && order.status === 'shipped' && (
               <div className={styles.confirmationCard}>
                 <h3 className={styles.confirmationTitle}>Did you receive your product?</h3>
