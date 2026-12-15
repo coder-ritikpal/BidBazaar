@@ -15,6 +15,7 @@ import {
   MoonStar,
   Package,
   Gavel,
+  ShoppingBag,
   ChevronLeft,
   ChevronRight,
   X,
@@ -28,12 +29,14 @@ import {
   adminUpdateUserRole,
   adminGetProducts,
   adminGetAuctions,
+  adminGetOrders,
 } from '@/data/api';
 import { formatDate } from '@/lib/auctionStatus';
 import ProductModerationTab from './ProductModerationTab';
 import AuctionControlTab from './AuctionControlTab';
+import OrderPaymentControlTab from './OrderPaymentControlTab';
 
-const VALID_ADMIN_TABS = new Set(['users', 'products', 'auctions']);
+const VALID_ADMIN_TABS = new Set(['users', 'products', 'auctions', 'orders']);
 
 const AdminDashboard = () => {
   const { user: currentUser, logout } = useAuthStore();
@@ -91,6 +94,17 @@ const AdminDashboard = () => {
     cancelled: 0,
     unresolvedOrders: 0,
   });
+  const [orderStats, setOrderStats] = useState({
+    total: 0,
+    pending_payment: 0,
+    cancelled_unpaid: 0,
+    paid: 0,
+    shipped: 0,
+    delivered: 0,
+    cancelled: 0,
+    overdueShipment: 0,
+    paymentMismatches: 0,
+  });
   const previousPendingCountRef = useRef(null);
 
   const isDark = theme === 'dark';
@@ -106,14 +120,20 @@ const AdminDashboard = () => {
     setAuctionStats(nextStats);
   }, []);
 
+  const handleOrderStatsUpdate = useCallback((nextStats) => {
+    if (!nextStats) return;
+    setOrderStats(nextStats);
+  }, []);
+
   useEffect(() => {
     let isMounted = true;
 
     const pollAdminStats = async () => {
       try {
-        const [productsRes, auctionsRes] = await Promise.all([
+        const [productsRes, auctionsRes, ordersRes] = await Promise.all([
           adminGetProducts({ page: 1, limit: 1, status: 'under_review' }),
           adminGetAuctions({ page: 1, limit: 1 }),
+          adminGetOrders({ page: 1, limit: 1 }),
         ]);
 
         const nextStats = productsRes.data?.stats;
@@ -131,6 +151,11 @@ const AdminDashboard = () => {
         const nextAuctionStats = auctionsRes.data?.stats;
         if (isMounted && nextAuctionStats) {
           setAuctionStats(nextAuctionStats);
+        }
+
+        const nextOrderStats = ordersRes.data?.stats;
+        if (isMounted && nextOrderStats) {
+          setOrderStats(nextOrderStats);
         }
       } catch {
         // Silent background poll failure; manual fetch surfaces errors explicitly
@@ -370,6 +395,34 @@ const AdminDashboard = () => {
               title={`${auctionStats.live} live auction(s)`}
             >
               {auctionStats.live}
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('orders')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border transition-all ${
+              activeTab === 'orders'
+                ? 'bg-purple-600 text-white border-purple-500 shadow-md shadow-purple-500/20'
+                : `${cardBg} hover:border-purple-500/50`
+            }`}
+          >
+            <ShoppingBag size={16} />
+            <span>Orders &amp; Payments</span>
+            <span
+              className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                orderStats.paymentMismatches > 0
+                  ? activeTab === 'orders'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                  : orderStats.paid > 0 || orderStats.overdueShipment > 0
+                    ? activeTab === 'orders'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                    : 'bg-slate-500/20 text-slate-400'
+              }`}
+              title={`${orderStats.paid} paid awaiting shipment, ${orderStats.paymentMismatches} payment mismatch(es)`}
+            >
+              {orderStats.paymentMismatches > 0 ? `${orderStats.paymentMismatches}!` : orderStats.paid}
             </span>
           </button>
         </nav>
@@ -701,6 +754,17 @@ const AdminDashboard = () => {
             inputBg={inputBg}
             currentAdminId={currentUser?.id}
             onStatsUpdate={handleAuctionStatsUpdate}
+            onUserStatusChange={() => fetchUsers(pagination.page)}
+          />
+        )}
+
+        {activeTab === 'orders' && (
+          <OrderPaymentControlTab
+            isDark={isDark}
+            cardBg={cardBg}
+            inputBg={inputBg}
+            currentAdminId={currentUser?.id}
+            onStatsUpdate={handleOrderStatsUpdate}
             onUserStatusChange={() => fetchUsers(pagination.page)}
           />
         )}

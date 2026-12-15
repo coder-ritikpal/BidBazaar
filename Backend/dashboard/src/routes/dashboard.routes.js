@@ -43,6 +43,10 @@ import {
   getAdminAuctionBidsBFF,
   adminCancelAuctionBFF,
   retryUnresolvedOrdersBFF,
+  getAdminOrdersBFF,
+  adminCancelOrderBFF,
+  adminRemindSellerToShipBFF,
+  reconcileAdminOrderPaymentBFF,
 } from "../controllers/dashboard.controller.js";
 import { authMiddleware, adminMiddleware, nonAdminMiddleware } from "../middlewares/auth.middleware.js";
 import upload from "../middlewares/upload.middleware.js"; // Import the upload middleware
@@ -145,5 +149,11 @@ router.get("/admin/auctions", authMiddleware, adminMiddleware, getAdminAuctionsB
 router.post("/admin/auctions/retry-unresolved", authMiddleware, adminMiddleware, retryUnresolvedOrdersBFF);
 router.get("/admin/auctions/:auctionId/bids", authMiddleware, adminMiddleware, getAdminAuctionBidsBFF);
 router.patch("/admin/auctions/:auctionId/cancel", authMiddleware, adminMiddleware, adminCancelAuctionBFF);
+
+// Admin Routes (Cart & Payment Services Proxy)
+router.get("/admin/orders", authMiddleware, adminMiddleware, getAdminOrdersBFF);
+router.patch("/admin/orders/:orderId/cancel", authMiddleware, adminMiddleware, adminCancelOrderBFF);
+router.post("/admin/orders/:orderId/remind-seller", authMiddleware, adminMiddleware, adminRemindSellerToShipBFF);
+router.post("/admin/orders/:orderId/reconcile-payment", authMiddleware, adminMiddleware, reconcileAdminOrderPaymentBFF);
 
 export default router;

@@ -182,4 +182,22 @@ export const adminRetryUnresolvedOrders = async () => {
   return api.post(`/dashboard/admin/auctions/retry-unresolved`);
 };
 
+export const adminGetOrders = async ({ page = 1, limit = 15, search = '', status = '' } = {}) => {
+  return api.get(`/dashboard/admin/orders`, {
+    params: { page, limit, search, status },
+  });
+};
+
+export const adminCancelOrder = async (orderId, reason) => {
+  return api.patch(`/dashboard/admin/orders/${orderId}/cancel`, { reason });
+};
+
+export const adminRemindSellerToShip = async (orderId, note = '') => {
+  return api.post(`/dashboard/admin/orders/${orderId}/remind-seller`, { note });
+};
+
+export const adminReconcileOrderPayment = async (orderId) => {
+  return api.post(`/dashboard/admin/orders/${orderId}/reconcile-payment`);
+};
+
 // Add other API functions as you create them

@@ -723,3 +723,179 @@ export const retryUnresolvedOrdersBFF = async (req, res) => {
     return res.status(error.statusCode || 500).json(toPublicError(error));
   }
 };
+
+// --- Admin Proxies (Cart & Payment Services) ---
+
+const forwardGetRequest = (req, url) =>
+  forwardRequest(
+    {
+      headers: req.headers,
+      ip: req.ip,
+      connection: req.connection,
+      method: "GET",
+    },
+    url,
+  );
+
+const fetchPaymentAdminSummary = async (req) => {
+  try {
+    const url = new URL("/api/payments/admin", config.PAYMENT_SERVICE_URL);
+    url.searchParams.set("includeCapturedIds", "true");
+    url.searchParams.set("limit", "1");
+    return await forwardGetRequest(req, url);
+  } catch (err) {
+    console.warn("[Dashboard BFF] Admin payment summary skipped:", err.message);
+    return null;
+  }
+};
+
+const fetchPaymentsMapByOrderIds = async (req, rawOrderIds) => {
+  const uniqueOrderIds = [...new Set((rawOrderIds || []).filter(Boolean).map(String))];
+  if (uniqueOrderIds.length === 0) return new Map();
+
+  try {
+    const url = new URL("/api/payments/admin", config.PAYMENT_SERVICE_URL);
+    url.searchParams.set("orderIds", uniqueOrderIds.join(","));
+    url.searchParams.set("limit", String(Math.min(100, uniqueOrderIds.length)));
+    const paymentData = await forwardGetRequest(req, url);
+    return new Map(
+      (paymentData?.payments || []).map((payment) => [String(payment.orderId), payment]),
+    );
+  } catch (err) {
+    console.warn("[Dashboard BFF] Admin order payment enrichment skipped:", err.message);
+    return new Map();
+  }
+};
+
+export const getAdminOrdersBFF = async (req, res) => {
+  try {
+    const [matchingIds, paymentSummary] = await Promise.all([
+      searchAuthUserIds(req, req.query?.search, "Admin order user search"),
+      fetchPaymentAdminSummary(req),
+    ]);
+
+    if (req.query?.status === "payment_mismatch" && !paymentSummary) {
+      return res.status(503).json({
+        message: "Unable to verify payment mismatch records right now. Please try again.",
+      });
+    }
+
+    const cartUrl = new URL("/api/orders/admin", config.CART_SERVICE_URL);
+    for (const [key, value] of Object.entries(req.query || {})) {
+      if (value !== undefined && value !== "") {
+        cartUrl.searchParams.set(key, value);
+      }
+    }
+    if (matchingIds.length > 0) {
+      cartUrl.searchParams.set("userIds", matchingIds.join(","));
+    }
+    if (paymentSummary?.capturedOrderIds?.length > 0) {
+      cartUrl.searchParams.set("capturedOrderIds", paymentSummary.capturedOrderIds.join(","));
+    }
+
+    const data = await forwardRequest(req, cartUrl);
+    const orders = data?.orders || [];
+
+    const [userMap, paymentMap] = await Promise.all([
+      fetchAuthUserMapByIds(
+        req,
+        orders.flatMap((o) => [o.sellerId, o.winnerId]),
+        "Admin order user enrichment",
+      ),
+      fetchPaymentsMapByOrderIds(
+        req,
+        orders.map((o) => o._id),
+      ),
+    ]);
+
+    data.orders = orders.map((order) => {
+      const payment = paymentMap.get(String(order._id)) || null;
+      const hasPaymentMismatch =
+        ["pending_payment", "cancelled_unpaid"].includes(order.status) &&
+        payment?.status === "captured";
+
+      return {
+        ...order,
+        seller: userMap.get(String(order.sellerId)) || null,
+        winner: order.winnerId ? userMap.get(String(order.winnerId)) || null : null,
+        payment: payment
+          ? {
+              _id: payment._id,
+              razorpayOrderId: payment.razorpayOrderId,
+              razorpayPaymentId: payment.razorpayPaymentId,
+              amount: payment.amount,
+              status: payment.status,
+              createdAt: payment.createdAt,
+              updatedAt: payment.updatedAt,
+            }
+          : null,
+        hasPaymentMismatch,
+      };
+    });
+
+    if (paymentSummary?.stats) {
+      data.paymentStats = paymentSummary.stats;
+    }
+
+    return res.status(200).json(data);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json(toPublicError(error));
+  }
+};
+
+export const adminCancelOrderBFF = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+
+    // Fail closed if Payment cannot be checked so a captured payment is never cancelled.
+    let paymentCheck;
+    try {
+      const paymentUrl = new URL("/api/payments/admin", config.PAYMENT_SERVICE_URL);
+      paymentUrl.searchParams.set("orderIds", orderId);
+      paymentUrl.searchParams.set("limit", "1");
+      paymentCheck = await forwardGetRequest(req, paymentUrl);
+    } catch (checkError) {
+      console.error(`[Dashboard BFF] Pre-cancel payment check failed for order ${orderId}:`, checkError.message);
+      return res.status(503).json({
+        message: "Unable to verify payment status before cancelling order. Please try again.",
+      });
+    }
+
+    const hasCapturedPayment = (paymentCheck?.payments || []).some(
+      (p) => String(p.orderId) === String(orderId) && p.status === "captured",
+    );
+    if (hasCapturedPayment) {
+      return res.status(409).json({
+        message: "Cannot cancel this order because Razorpay payment has already been captured. Reconcile the payment instead.",
+      });
+    }
+
+    const url = new URL(`/api/orders/admin/${orderId}/cancel`, config.CART_SERVICE_URL);
+    const data = await forwardRequest(req, url);
+    return res.status(200).json(data);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json(toPublicError(error));
+  }
+};
+
+export const adminRemindSellerToShipBFF = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const url = new URL(`/api/orders/admin/${orderId}/remind-seller`, config.CART_SERVICE_URL);
+    const data = await forwardRequest(req, url);
+    return res.status(200).json(data);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json(toPublicError(error));
+  }
+};
+
+export const reconcileAdminOrderPaymentBFF = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const url = new URL(`/api/payments/admin/${orderId}/reconcile`, config.PAYMENT_SERVICE_URL);
+    const data = await forwardRequest(req, url);
+    return res.status(200).json(data);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json(toPublicError(error));
+  }
+};

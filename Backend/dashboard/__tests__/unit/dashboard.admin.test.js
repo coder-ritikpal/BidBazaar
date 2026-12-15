@@ -347,4 +347,178 @@ describe("dashboard admin BFF routes (auth proxy)", () => {
     expect(retryRes.body.count).toBe(2);
     expect(global.fetch.mock.calls[11][0].pathname).toBe("/api/auctions/admin/retry-unresolved");
   });
+
+  test("forwards admin orders list with auth + payment enrichment and flags mismatches", async () => {
+    global.fetch
+      .mockResolvedValueOnce(
+        mockResponse({ user: { id: "507f1f77bcf86cd799439012", role: "admin" } }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({
+          users: [
+            { id: "buyer1", email: "bob@test.com", fullName: { firstName: "Bob", lastName: "B" }, role: "user", isBanned: false },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({
+          payments: [],
+          stats: { total: 1, created: 0, captured: 1, failed: 0, totalCapturedPaise: 115000 },
+          capturedOrderIds: ["ord1"],
+        }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({
+          orders: [
+            {
+              _id: "ord1",
+              auctionId: "auc1",
+              sellerId: "seller1",
+              winnerId: "buyer1",
+              amount: 1000,
+              status: "pending_payment",
+              itemDetails: { title: "Brass Compass" },
+            },
+          ],
+          stats: {
+            total: 1,
+            pending_payment: 1,
+            cancelled_unpaid: 0,
+            paid: 0,
+            shipped: 0,
+            delivered: 0,
+            cancelled: 0,
+            overdueShipment: 0,
+            paymentMismatches: 1,
+          },
+          pagination: { page: 1, limit: 15, total: 1, totalPages: 1 },
+        }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({
+          users: [
+            { id: "seller1", email: "alice@test.com", fullName: { firstName: "Alice", lastName: "S" }, role: "user", isBanned: false },
+            { id: "buyer1", email: "bob@test.com", fullName: { firstName: "Bob", lastName: "B" }, role: "user", isBanned: false },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({
+          payments: [
+            {
+              _id: "pay1",
+              orderId: "ord1",
+              razorpayOrderId: "rzp_ord_1",
+              razorpayPaymentId: "rzp_pay_1",
+              amount: 115000,
+              status: "captured",
+            },
+          ],
+        }),
+      );
+
+    const listRes = await request(app)
+      .get("/api/dashboard/admin/orders")
+      .query({ search: "bob" })
+      .set("Authorization", `Bearer ${adminToken}`);
+
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.orders[0]).toMatchObject({
+      _id: "ord1",
+      hasPaymentMismatch: true,
+      seller: { id: "seller1", email: "alice@test.com" },
+      winner: { id: "buyer1", email: "bob@test.com" },
+      payment: { razorpayOrderId: "rzp_ord_1", status: "captured", amount: 115000 },
+    });
+    expect(listRes.body.paymentStats.totalCapturedPaise).toBe(115000);
+    expect(global.fetch.mock.calls[3][0].pathname).toBe("/api/orders/admin");
+    expect(global.fetch.mock.calls[3][0].searchParams.get("userIds")).toBe("buyer1");
+    expect(global.fetch.mock.calls[3][0].searchParams.get("capturedOrderIds")).toBe("ord1");
+  });
+
+  test("blocks cancelling an order with captured Razorpay payment and forwards unpaid cancel, seller reminder, and reconcile", async () => {
+    // 1. Pre-cancel payment check catches captured payment -> 409
+    global.fetch
+      .mockResolvedValueOnce(
+        mockResponse({ user: { id: "507f1f77bcf86cd799439012", role: "admin" } }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({
+          payments: [{ orderId: "ord_paid", status: "captured" }],
+        }),
+      );
+
+    const blockedCancelRes = await request(app)
+      .patch("/api/dashboard/admin/orders/ord_paid/cancel")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ reason: "Attempt cancel" });
+    expect(blockedCancelRes.status).toBe(409);
+    expect(blockedCancelRes.body.message).toMatch(/captured/i);
+
+    // 2. Pre-cancel payment check unavailable -> fail-closed 503
+    global.fetch
+      .mockResolvedValueOnce(
+        mockResponse({ user: { id: "507f1f77bcf86cd799439012", role: "admin" } }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({ message: "Payment down" }, 503),
+      );
+
+    const unavailableCancelRes = await request(app)
+      .patch("/api/dashboard/admin/orders/ord_unpaid/cancel")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ reason: "Attempt cancel" });
+    expect(unavailableCancelRes.status).toBe(503);
+
+    // 3. Unpaid cancel allowed when no captured payment exists
+    global.fetch
+      .mockResolvedValueOnce(
+        mockResponse({ user: { id: "507f1f77bcf86cd799439012", role: "admin" } }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({ payments: [] }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({ message: "Unpaid order cancelled successfully.", order: { _id: "ord_unpaid", status: "cancelled" } }),
+      );
+
+    const cancelRes = await request(app)
+      .patch("/api/dashboard/admin/orders/ord_unpaid/cancel")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ reason: "Abandoned cart" });
+    expect(cancelRes.status).toBe(200);
+    expect(global.fetch.mock.calls[6][0].pathname).toBe("/api/orders/admin/ord_unpaid/cancel");
+    expect(global.fetch.mock.calls[6][1].method).toBe("PATCH");
+
+    // 4. Seller shipping reminder
+    global.fetch
+      .mockResolvedValueOnce(
+        mockResponse({ user: { id: "507f1f77bcf86cd799439012", role: "admin" } }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({ message: "Shipping reminder queued for the seller.", order: { _id: "ord_paid", shipReminderCount: 1 } }),
+      );
+
+    const remindRes = await request(app)
+      .post("/api/dashboard/admin/orders/ord_paid/remind-seller")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ note: "Ship today" });
+    expect(remindRes.status).toBe(200);
+    expect(global.fetch.mock.calls[8][0].pathname).toBe("/api/orders/admin/ord_paid/remind-seller");
+
+    // 5. Reconcile captured payment
+    global.fetch
+      .mockResolvedValueOnce(
+        mockResponse({ user: { id: "507f1f77bcf86cd799439012", role: "admin" } }),
+      )
+      .mockResolvedValueOnce(
+        mockResponse({ message: "Payment reconciled and order marked as paid." }),
+      );
+
+    const reconcileRes = await request(app)
+      .post("/api/dashboard/admin/orders/ord1/reconcile-payment")
+      .set("Authorization", `Bearer ${adminToken}`);
+    expect(reconcileRes.status).toBe(200);
+    expect(global.fetch.mock.calls[10][0].pathname).toBe("/api/payments/admin/ord1/reconcile");
+  });
 });

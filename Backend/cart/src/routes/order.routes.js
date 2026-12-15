@@ -1,9 +1,26 @@
 import express from "express";
-import { getMyOrders, createOrder, autoCreateOrder, payForOrder, shipOrder, getSoldOrders, getOrderById, confirmDelivery } from "../controllers/order.controller.js";
-import { authMiddleware } from "../middlewares/auth.middleware.js";
+import {
+  getMyOrders,
+  createOrder,
+  autoCreateOrder,
+  payForOrder,
+  shipOrder,
+  getSoldOrders,
+  getOrderById,
+  confirmDelivery,
+  getAdminOrders,
+  adminCancelOrder,
+  adminRemindSellerToShip,
+} from "../controllers/order.controller.js";
+import { authMiddleware, adminOnly } from "../middlewares/auth.middleware.js";
 import { internalAuthMiddleware } from "../middlewares/internalAuth.middleware.js";
 
 const router = express.Router();
+
+// Admin inspection and moderation routes (placed before generic /:orderId)
+router.get("/admin", authMiddleware, adminOnly, getAdminOrders);
+router.patch("/admin/:orderId/cancel", authMiddleware, adminOnly, adminCancelOrder);
+router.post("/admin/:orderId/remind-seller", authMiddleware, adminOnly, adminRemindSellerToShip);
 
 // This endpoint is called by the frontend dashboard to show the user their orders
 router.get("/my-orders", authMiddleware, getMyOrders);

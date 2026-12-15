@@ -2,6 +2,14 @@ import { subscribeToQueue } from "./rabbit.js";
 import sendEmail from "../utils/email.js";
 import { fetchUserDetails } from "../utils/user.js";
 
+const escapeHtml = (value) =>
+  String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
 function startListener() {
   subscribeToQueue("user_registration", async (data) => {
     const {
@@ -231,6 +239,44 @@ function startListener() {
   </div>
 `;
     await sendEmail(user.email, "Your Auction has Ended! 🛑", `Auction for ${title} ended.`, template);
+  });
+
+  subscribeToQueue("seller_ship_reminder", async (data) => {
+    console.log("[Mail Service] Received seller_ship_reminder event:", data);
+    const { sellerId, orderId, itemTitle, amount, note } = data || {};
+    const user = await fetchUserDetails(sellerId);
+    if (!user || !user.email) {
+      return console.warn(`[Mail Service] No email resolved for sellerId ${sellerId} on seller_ship_reminder`);
+    }
+
+    const name = escapeHtml(user.fullName?.firstName || "Seller");
+    const safeTitle = escapeHtml(itemTitle || "your sold item");
+    const safeOrderId = escapeHtml(orderId || "");
+    const safeAmount = escapeHtml(amount ?? "");
+    const trimmedNote = typeof note === "string" ? note.trim() : "";
+    const noteHtml = trimmedNote
+      ? `<p style="padding: 12px; background: #fef3c7; border-left: 4px solid #d97706; border-radius: 4px;"><strong>Admin Note:</strong> ${escapeHtml(trimmedNote)}</p>`
+      : "";
+
+    const template = `
+  <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+    <h1 style="color: #9333ea;">📦 Action Required: Please Ship Your Sold Item</h1>
+    <p>Hello <strong>${name}</strong>,</p>
+    <p>The buyer has completed payment for <strong>${safeTitle}</strong> (Order ID: <code>${safeOrderId}</code>, Winning Amount: <strong>Rs. ${safeAmount}</strong>).</p>
+    <p>Please open <strong>Listed Items → Sold</strong> in your BidBazaar dashboard and mark the order as shipped as soon as possible.</p>
+    ${noteHtml}
+    <br/>
+    <p>Thank you for selling responsibly on BidBazaar!</p>
+    <p>Cheers,<br/><strong>The BidBazaar Team</strong></p>
+  </div>
+`;
+
+    await sendEmail(
+      user.email,
+      "Action Required: Please ship your sold item 📦",
+      `Payment has been received for "${itemTitle || "your sold item"}" (Order ${orderId}). Please ship it from Listed Items -> Sold.${trimmedNote ? ` Admin note: ${trimmedNote}` : ""}`,
+      template,
+    );
   });
 }
 export default startListener;

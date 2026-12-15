@@ -1,8 +1,17 @@
 import express from "express";
-import { createOrder, verifyPayment, razorpayWebhook } from "../controllers/payment.controller.js";
-import { authMiddleware } from "../middlewares/auth.middleware.js";
+import {
+  createOrder,
+  verifyPayment,
+  razorpayWebhook,
+  getAdminPayments,
+  reconcileAdminPayment,
+} from "../controllers/payment.controller.js";
+import { authMiddleware, adminOnly } from "../middlewares/auth.middleware.js";
 
 const router = express.Router();
+
+router.get("/admin", authMiddleware, adminOnly, getAdminPayments);
+router.post("/admin/:orderId/reconcile", authMiddleware, adminOnly, reconcileAdminPayment);
 
 router.post("/create-order", authMiddleware, createOrder);
 router.post("/verify", authMiddleware, verifyPayment);

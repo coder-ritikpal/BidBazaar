@@ -67,3 +67,36 @@ export const razorpayWebhook = async (req, res) => {
     return res.status(500).send("Internal Server Error");
   }
 };
+
+export const getAdminPayments = async (req, res) => {
+  try {
+    const result = await paymentService.getAdminPayments(req.query);
+    return res.status(200).json({
+      message: "Admin payments fetched successfully.",
+      ...result,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error fetching admin payments:", error);
+    return res.status(500).json({ message: "Failed to fetch admin payments." });
+  }
+};
+
+export const reconcileAdminPayment = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const payment = await paymentService.reconcileAdminPayment({ orderId });
+    return res.status(200).json({
+      message: "Payment reconciled and order marked as paid.",
+      payment,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error("Error reconciling payment:", error);
+    return res.status(500).json({ message: "Failed to reconcile payment." });
+  }
+};

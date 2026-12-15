@@ -28,6 +28,11 @@ const orderSchema = new mongoose.Schema({
   trackingNumber: { type: String },
   shippingProvider: { type: String },
   shippedAt: { type: Date },
+  cancelReason: { type: String },
+  cancelledBy: { type: mongoose.Schema.Types.ObjectId },
+  cancelledAt: { type: Date },
+  lastShipReminderAt: { type: Date },
+  shipReminderCount: { type: Number, default: 0 },
 }, { timestamps: true });
 
 const orderModel = mongoose.model('Order', orderSchema);
