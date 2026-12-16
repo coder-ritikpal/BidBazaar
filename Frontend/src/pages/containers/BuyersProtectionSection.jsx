@@ -12,9 +12,9 @@ const BuyersProtectionSection = () => {
       <div className={classes.contentLayout}> {/* New wrapper for side-by-side */}
       <section className={classes.bannerSection}>
         {/* Buyers Protection Banner */}
-        {/* Ensure this image exists in your public folder, e.g., Frontend/public/images/buyers-protection-banner.png */}
+        {/* Ensure this image exists in your public folder, e.g., Frontend/public/images/buyers-protection-banner.webp */}
         <img
-          src="/images/buyers-protection-banner.png"
+          src="/images/buyers-protection-banner.webp"
           alt="BidBazaar Buyers Protection"
           className={classes.bannerImage}
         />

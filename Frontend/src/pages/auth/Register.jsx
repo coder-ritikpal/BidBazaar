@@ -287,7 +287,7 @@ const Register = () => {
             onClick={handleGoogleRegister}
             className={googleButtonClasses}
           >
-            <img src="https://pngimg.com/uploads/google/google_PNG19630.png" alt="Google logo" className={googleLogoClasses} />
+            <img src="/images/Google_PNG.png" alt="Google logo" className={googleLogoClasses} />
             Continue with Google
           </Button>
         </form>
