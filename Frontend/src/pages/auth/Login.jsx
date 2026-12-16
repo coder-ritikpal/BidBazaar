@@ -213,7 +213,7 @@ const Login = () => {
             onClick={handleGoogleLogin}
             className={googleButtonClasses}
           >
-            <img src="https://pngimg.com/uploads/google/google_PNG19630.png" alt="Google logo" className="h-5 w-5" />
+            <img src="/images/Google_PNG.png" alt="Google logo" className="h-5 w-5" />
             Continue with Google {/* googleLogoClasses was not used here, but the img tag is already present */}
           </Button>
         </form>

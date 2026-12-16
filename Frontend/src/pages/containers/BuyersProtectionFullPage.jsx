@@ -14,7 +14,7 @@ const BuyersProtectionFullPage = () => {
                 <div className={classes.heroSectionLayout}> {/* New wrapper for side-by-side hero */}
                     <section className={classes.heroBannerSection}> {/* Specific banner for hero */}
                         <img
-                            src="/images/buyers-protection-banner.png" // Corrected image path
+                            src="/images/buyers-protection-banner.webp" // Corrected image path
                             alt="BidBazaar Buyers Protection"
                             className={classes.heroBannerImage}
                         />
