@@ -49,7 +49,7 @@ const Help = () => {
         <div className={classes.contactSection}>
           <h2 className={classes.contactTitle}>Still have questions?</h2>
           <p className={classes.contactText}>Can't find the answer you're looking for? Our support team is here to help.</p>
-          <a href="mailto:support@bidbazaar.com" className={classes.contactButton}>
+          <a href="mailto:ritikpal.work+bidbazaarsupport@gmail.com" className={classes.contactButton}>
             <Mail className="w-5 h-5 mr-2" />
             Contact Support
           </a>

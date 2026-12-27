@@ -62,7 +62,7 @@ const BuyersProtectionFullPage = () => {
                         <li className={classes.policyListItem}>Digital goods or services.</li>
                     </ul>
 
-                    <p className={classes.policyParagraph}>For further details and specific conditions, please refer to our <Link to="/terms-of-service" className={classes.policyLink}>Terms of Service</Link> and <Link to="/faq" className={classes.policyLink}>Frequently Asked Questions</Link>.</p>
+                    <p className={classes.policyParagraph}>For further details and specific conditions, please refer to our <Link to="/terms-and-conditions" className={classes.policyLink}>Terms and Conditions</Link> and <Link to="/help" className={classes.policyLink}>Frequently Asked Questions</Link>.</p>
                     <p className={classes.policyParagraph}>Thank you for choosing BidBazaar for your online auctions!</p>
 
                 </section>

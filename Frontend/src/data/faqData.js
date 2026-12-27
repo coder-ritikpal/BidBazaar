@@ -21,6 +21,6 @@ export const faqs = [
   },
   {
     question: "How do I contact customer support?",
-    answer: "You can contact our support team by emailing ritikpal.work+bidbazaar@gmail.com"
+    answer: "You can contact our support team by emailing ritikpal.work+bidbazaarsupport@gmail.com"
   }
 ];

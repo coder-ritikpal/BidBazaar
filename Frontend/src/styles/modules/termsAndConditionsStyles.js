@@ -9,5 +9,10 @@ export const getTermsAndConditionsClasses = (theme) => {
     list: 'list-disc pl-5 mb-4 space-y-2 text-lg',
     listItem: 'leading-relaxed',
     link: `${isDark ? 'text-blue-400 hover:text-blue-300' : 'text-blue-600 hover:text-blue-800'} underline`,
+    demoNotice: `mb-8 rounded-xl border px-4 py-3 text-sm leading-relaxed ${
+      isDark
+        ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+        : 'border-amber-300 bg-amber-50 text-amber-900'
+    }`,
   };
 };

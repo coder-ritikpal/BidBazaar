@@ -16,6 +16,8 @@ const HowItWorks = lazy(() => import('@/pages/containers/HowItWorks.jsx'));
 const LiveAuctionsFullPage = lazy(() => import('@/pages/features/LiveAuctionsFullPage.jsx'));
 const BuyersProtectionFullPage = lazy(() => import('@/pages/containers/BuyersProtectionFullPage.jsx'));
 const TermsAndConditions = lazy(() => import('@/pages/modules/TermsAndConditions.jsx'));
+const PrivacyPolicy = lazy(() => import('@/pages/modules/PrivacyPolicy.jsx'));
+const ShippingReturns = lazy(() => import('@/pages/modules/ShippingReturns.jsx'));
 const StartSellingPage = lazy(() => import('@/pages/features/StartSellingPage.jsx'));
 const Profile = lazy(() => import('@/pages/dashboard/Profile'));
 const Wishlist = lazy(() => import('@/pages/dashboard/Wishlist'));
@@ -47,6 +49,8 @@ const AppRoutes = () => {
         <Route path="/buyers-protection-page" element={<BuyersProtectionFullPage />} />
         <Route path="/categories" element={<CategoriesCarousel />} />
         <Route path="/terms-and-conditions" element={<TermsAndConditions />} />
+        <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+        <Route path="/shipping-returns" element={<ShippingReturns />} />
         <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
         <Route path="/wishlist" element={<ProtectedRoute><Wishlist /></ProtectedRoute>} />
         <Route path="/listed-items" element={<ProtectedRoute><ListedItems /></ProtectedRoute>} />
