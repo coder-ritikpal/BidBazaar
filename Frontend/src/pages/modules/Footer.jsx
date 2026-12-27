@@ -49,7 +49,7 @@ const Footer = () => {
               <li><Link to="/admin" className={classes.linkItem}>Admin Console</Link></li>
             ) : (
               <>
-                <li><Link to="/login" className={classes.linkItem}>Start Selling</Link></li>
+                <li><Link to="/start-selling" className={classes.linkItem}>Start Selling</Link></li>
                 <li><Link to="/wishlist" className={classes.linkItem}>Wishlist</Link></li>
               </>
             )}

@@ -13,6 +13,10 @@ const TermsAndConditions = () => {
       <main className={classes.mainContent}>
         <h1 className={classes.title}>Terms and Conditions</h1>
 
+        <div role="note" className={classes.demoNotice}>
+          <strong>Demo Notice:</strong> BidBazaar is a sandboxed demo application built for demonstration and testing purposes. No real-money payments are processed, and shipping is simulated. Please do not submit sensitive personal or real financial information.
+        </div>
+
         <section>
           <h2 className={classes.sectionTitle}>1. Introduction</h2>
           <p className={classes.paragraph}>
@@ -48,7 +52,7 @@ const TermsAndConditions = () => {
           <ul className={classes.list}>
             <li className={classes.listItem}>Sellers must accurately describe items and provide clear images.</li>
             <li className={classes.listItem}>Sellers are responsible for shipping items promptly after receiving payment.</li>
-            <li className={classes.listItem}>BidBazaar charges a commission fee on successful sales. Details are available in our <Link to="/fees" className={classes.link}>Fee Structure</Link>.</li>
+            <li className={classes.listItem}>BidBazaar applies a fee on successful transactions (currently a 5% + ₹100 Buyer Protection Fee at checkout). Details are available in our <Link to="/buyers-protection-page" className={classes.link}>Buyer Protection Policy</Link>.</li>
           </ul>
         </section>
 
@@ -90,7 +94,7 @@ const TermsAndConditions = () => {
         <section>
           <h2 className={classes.sectionTitle}>11. Governing Law</h2>
           <p className={classes.paragraph}>
-            These Terms shall be governed and construed in accordance with the laws of [Your Country/State], without regard to its conflict of law provisions.
+            These Terms shall be governed and construed in accordance with the laws of India, specifically the State of Maharashtra, without regard to its conflict of law provisions.
           </p>
         </section>
 
@@ -104,7 +108,7 @@ const TermsAndConditions = () => {
         <section>
           <h2 className={classes.sectionTitle}>13. Contact Information</h2>
           <p className={classes.paragraph}>
-            If you have any questions about these Terms, please contact us at <a href="mailto:support@bidbazaar.com" className={classes.link}>support@bidbazaar.com</a>.
+            If you have any questions about these Terms, please contact us at <a href="mailto:ritikpal.work+bidbazaarsupport@gmail.com" className={classes.link}>ritikpal.work+bidbazaarsupport@gmail.com</a>.
           </p>
         </section>
 
