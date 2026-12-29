@@ -458,7 +458,7 @@ const AuctionControlTab = ({
                   const thumb =
                     auction.images?.[0]?.thumbnailUrl ||
                     auction.images?.[0]?.url ||
-                    'https://via.placeholder.com/80';
+                    '/icon.png';
                   const canForceCancel =
                     auction.status === 'live' || auction.status === 'upcoming';
 

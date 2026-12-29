@@ -277,7 +277,7 @@ const ProductModerationTab = ({ isDark, cardBg, inputBg, onStatsUpdate }) => {
   const activeInspectImage =
     inspectImages[inspectImageIdx]?.url ||
     inspectImages[inspectImageIdx]?.thumbnailUrl ||
-    'https://via.placeholder.com/400x300';
+    '/icon.png';
 
   return (
     <div className="space-y-6">
@@ -457,7 +457,7 @@ const ProductModerationTab = ({ isDark, cardBg, inputBg, onStatsUpdate }) => {
                   const thumb =
                     product.images?.[0]?.thumbnailUrl ||
                     product.images?.[0]?.url ||
-                    'https://via.placeholder.com/80';
+                    '/icon.png';
 
                   return (
                     <tr
