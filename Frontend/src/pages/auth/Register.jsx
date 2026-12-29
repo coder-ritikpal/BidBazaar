@@ -124,28 +124,29 @@ const Register = () => {
       navigate('/'); // Navigate to home or login page on successful registration
     } catch (error) {
       console.error('Error registering user:', error);
-      if (axios.isAxiosError(error)) {
-        if (error.response) {
-          if (error.response.data && error.response.data.errors && Array.isArray(error.response.data.errors)) {
-            // Assuming backend validation errors are in error.response.data.errors
-            setGeneralError(error.response.data.errors.map(err => err.msg).join(', '));
-          } else if (error.response.data && error.response.data.message) {
-            setGeneralError(error.response.data.message);
-          } else {
-            setGeneralError(`Registration failed: ${error.response.status} ${error.response.statusText}`);
+      const errorMsg = (() => {
+        if (axios.isAxiosError(error)) {
+          if (error.response) {
+            if (Array.isArray(error.response.data?.errors) && error.response.data.errors.length > 0) {
+              // Assuming backend validation errors are in error.response.data.errors
+              return error.response.data.errors.map(err => err.msg).join(', ');
+            }
+            if (error.response.data?.message) {
+              return error.response.data.message;
+            }
+            return `Registration failed: ${error.response.status} ${error.response.statusText}`;
           }
-        } else if (error.request) {
-          // The request was made but no response was received (e.g., network error, CORS)
-          setGeneralError('Network Error: Could not connect to the server. Please check your connection or try again later.');
-        } else {
+          if (error.request) {
+            // The request was made but no response was received (e.g., network error, CORS)
+            return 'Network Error: Could not connect to the server. Please check your connection or try again later.';
+          }
           // Something happened in setting up the request that triggered an Error
-          setGeneralError(`An unexpected error occurred: ${error.message}`);
-          toast.error(`An unexpected error occurred: ${error.message}`); // Show error toast
+          return `An unexpected error occurred: ${error.message}`;
         }
-      } else {
-        setGeneralError('An unknown error occurred during registration.');
-      }
-      toast.error(generalError || 'Registration failed. Please try again.'); // Show error toast
+        return 'An unknown error occurred during registration.';
+      })();
+      setGeneralError(errorMsg);
+      toast.error(errorMsg);
     }
     finally {
       setIsLoading(false); // End loading regardless of success or failure

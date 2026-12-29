@@ -116,7 +116,7 @@ const OrderDetailPage = () => {
           <div className={styles.itemSection}>
             <div className={styles.itemCard}>
               <img
-                src={order.itemDetails?.image || 'https://via.placeholder.com/150'}
+                src={order.itemDetails?.image || '/icon.png'}
                 alt={order.itemDetails?.title}
                 className={styles.image}
               />

@@ -91,25 +91,26 @@ const Login = () => {
       navigate(from, { replace: true });
     } catch (error) {
       console.error('Error logging in user:', error);
-      if (axios.isAxiosError(error)) {
-        if (error.response) {
-          if (error.response.data && error.response.data.errors && Array.isArray(error.response.data.errors)) {
-            setGeneralError(error.response.data.errors.map(err => err.msg).join(', '));
-          } else if (error.response.data && error.response.data.message) {
-            setGeneralError(error.response.data.message);
-          } else {
-            setGeneralError(`Login failed: ${error.response.status} ${error.response.statusText}`);
+      const errorMsg = (() => {
+        if (axios.isAxiosError(error)) {
+          if (error.response) {
+            if (Array.isArray(error.response.data?.errors) && error.response.data.errors.length > 0) {
+              return error.response.data.errors.map(err => err.msg).join(', ');
+            }
+            if (error.response.data?.message) {
+              return error.response.data.message;
+            }
+            return `Login failed: ${error.response.status} ${error.response.statusText}`;
           }
-        } else if (error.request) {
-          setGeneralError('Network Error: Could not connect to the server. Please check your connection or try again later.');
-        } else {
-          setGeneralError(`An unexpected error occurred: ${error.message}`);
-          toast.error(`An unexpected error occurred: ${error.message}`); // Show error toast
+          if (error.request) {
+            return 'Network Error: Could not connect to the server. Please check your connection or try again later.';
+          }
+          return `An unexpected error occurred: ${error.message}`;
         }
-      } else {
-        setGeneralError('An unknown error occurred during login.');
-      }
-      toast.error(generalError || 'Login failed. Please try again.'); // Show error toast
+        return 'An unknown error occurred during login.';
+      })();
+      setGeneralError(errorMsg);
+      toast.error(errorMsg);
     } finally {
       setIsLoading(false); // End loading regardless of success or failure
     }

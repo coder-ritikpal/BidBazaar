@@ -97,7 +97,7 @@ const Wishlist = () => {
               <div key={auctionId} {...cardNavProps} className={`${styles.itemCard} cursor-pointer`}>
                 <div className="relative h-48 overflow-hidden">
                   <img
-                    src={item.image || item.images?.[0] || 'https://via.placeholder.com/400x300?text=No+Image'}
+                    src={item.image || item.images?.[0] || '/icon.png'}
                     alt={item.title || item.name}
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
                   />

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import Navbar from './pages/modules/Navbar'
 import AppRoutes from './routes/Routes.jsx'
+import ErrorBoundary from './components/ErrorBoundary.jsx'
 import { ToastContainer, toast } from 'react-toastify';
 import { useAuthStore } from '@/store/authStore'
 import { useThemeStore } from '@/store/themeStore';
@@ -188,7 +189,9 @@ const App = () => {
     <>
       {!isAdminPath && <Navbar />}
       <ToastContainer position="top-center" autoClose={3000} hideProgressBar={true} newestOnTop={true} closeOnClick rtl={false} pauseOnFocusLoss draggable pauseOnHover theme="colored" />
-      <AppRoutes />
+      <ErrorBoundary resetKey={location.pathname}>
+        <AppRoutes />
+      </ErrorBoundary>
     </>
   )
 }

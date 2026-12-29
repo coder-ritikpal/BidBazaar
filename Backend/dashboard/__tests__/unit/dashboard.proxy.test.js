@@ -168,6 +168,66 @@ describe("dashboard proxy routes", () => {
     expect(res.body).toEqual({ message: "Invalid credentials" });
   });
 
+  test("retries a Render cold-start 429 during login before succeeding", async () => {
+    global.fetch
+      .mockResolvedValueOnce(renderColdStartResponse())
+      .mockResolvedValueOnce(response({ message: "Logged in", user: { id: "user-1" }, token: "tok" }));
+
+    const res = await request(app)
+      .post("/api/dashboard/auth/login")
+      .send({ email: "user@test.com", password: "secret" });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ message: "Logged in", user: { id: "user-1" }, token: "tok" });
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("retries a Render cold-start 429 during registration before succeeding", async () => {
+    global.fetch
+      .mockResolvedValueOnce(renderColdStartResponse())
+      .mockResolvedValueOnce(response({ message: "Registered", user: { id: "user-1" }, token: "tok" }));
+
+    const res = await request(app)
+      .post("/api/dashboard/auth/register")
+      .send({ email: "user@test.com", password: "secret" });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({ message: "Registered", user: { id: "user-1" }, token: "tok" });
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("retries a Render cold-start 429 during Google code exchange", async () => {
+    global.fetch
+      .mockResolvedValueOnce(renderColdStartResponse())
+      .mockResolvedValueOnce(response({ user: { id: "user-1" }, token: "google-tok" }));
+
+    const res = await request(app)
+      .post("/api/dashboard/auth/google/exchange")
+      .send({ code: "oauth-code" });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ user: { id: "user-1" }, token: "google-tok" });
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("handles non-JSON auth errors cleanly during Google code exchange", async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: false,
+      status: 502,
+      text: jest.fn().mockResolvedValue("Bad Gateway"),
+      headers: { get: jest.fn().mockReturnValue("text/html") },
+    });
+
+    const res = await request(app)
+      .post("/api/dashboard/auth/google/exchange")
+      .send({ code: "oauth-code" });
+
+    expect(res.status).toBe(502);
+    expect(res.body).toEqual({
+      message: "The Auth service returned a non-JSON response (status 502).",
+    });
+  });
+
   test("redirects to the auth service for Google login", async () => {
     const res = await request(app).get("/api/dashboard/auth/google");
 

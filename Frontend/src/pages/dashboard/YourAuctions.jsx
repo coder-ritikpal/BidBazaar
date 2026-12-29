@@ -175,7 +175,7 @@ const YourAuctions = () => {
                       return (
                       <div key={auctionId} {...cardNavProps} className={`${styles.card} cursor-pointer`}>
                         <div className={styles.imageContainer}>
-                          <img src={auction.images?.[0]?.url || auction.image || 'https://via.placeholder.com/400x300'} alt={auction.title} className={styles.image} loading="lazy" />
+                          <img src={auction.images?.[0]?.url || auction.image || '/icon.png'} alt={auction.title} className={styles.image} loading="lazy" />
                         </div>
                         <div className={styles.content}>
                           <h3 className={styles.itemTitle}>{auction.title}</h3>
@@ -212,7 +212,7 @@ const YourAuctions = () => {
                       return (
                         <div key={auctionId} {...cardNavProps} className={`${styles.card} cursor-pointer`}>
                           <div className={styles.imageContainer}>
-                            <img src={auction.images?.[0]?.url || auction.image || 'https://via.placeholder.com/400x300'} alt={auction.title} className={styles.image} loading="lazy" />
+                            <img src={auction.images?.[0]?.url || auction.image || '/icon.png'} alt={auction.title} className={styles.image} loading="lazy" />
                           </div>
                           <div className={`${styles.content} flex flex-col`}>
                             <h3 className={styles.itemTitle}>{auction.title}</h3>
@@ -262,7 +262,7 @@ const YourAuctions = () => {
                       return (
                       <div key={auctionId} {...cardNavProps} className={`${styles.card} cursor-pointer`}>
                         <div className={styles.imageContainer}>
-                          <img src={auction.images?.[0]?.url || auction.image || 'https://via.placeholder.com/400x300'} alt={auction.title} className={styles.image} loading="lazy" />
+                          <img src={auction.images?.[0]?.url || auction.image || '/icon.png'} alt={auction.title} className={styles.image} loading="lazy" />
                         </div>
                         <div className={styles.content}>
                           <h3 className={styles.itemTitle}>{auction.title}</h3>

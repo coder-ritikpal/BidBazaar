@@ -13,7 +13,7 @@ export const faqs = [
   },
   {
     question: "What payment methods are accepted?",
-    answer: "We accept major credit cards (Visa, MasterCard, American Express), PayPal, and secure bank transfers for high-value items."
+    answer: "We accept major credit cards (Visa, MasterCard, American Express), UPI, and secure bank transfers for high-value items."
   },
   {
     question: "Can I cancel a bid?",

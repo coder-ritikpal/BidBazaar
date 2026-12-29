@@ -97,7 +97,7 @@ const MyOrders = () => {
             <Link to={`/order/${order._id}`} key={order._id} className={styles.orderCard}>
               <div className={styles.itemMain}>
                 <img
-                  src={order.itemDetails?.image || 'https://via.placeholder.com/100'}
+                  src={order.itemDetails?.image || '/icon.png'}
                   alt={order.itemDetails?.title}
                   className={styles.image}
                 />

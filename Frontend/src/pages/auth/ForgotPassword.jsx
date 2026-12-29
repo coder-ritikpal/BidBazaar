@@ -1,73 +1,40 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useThemeStore } from '@/store/themeStore';
-import { toast } from 'react-toastify';
 import { getAuthPageClasses } from '@/styles/auth/authPageStyles';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-
+import { googleAuth } from '@/data/api';
 
 const ForgotPassword = () => {
   const theme = useThemeStore((state) => state.theme);
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [emailError, setEmailError] = useState('');
-  const [generalError, setGeneralError] = useState('');
-  const [successMessage, setSuccessMessage] = useState('');
 
   const {
-    inputClasses,
     buttonClasses,
+    googleButtonClasses,
+    googleLogoClasses,
     containerClasses,
     headingClasses,
     linkClasses,
     paragraphClasses,
-    labelTextClasses,
     closeButtonClasses,
     backgroundClasses,
-    formLayoutClasses,
-    inputGroupClasses,
-    errorMessageClasses,
+    separatorContainerClasses,
+    separatorLineClasses,
+    separatorTextClasses,
   } = getAuthPageClasses(theme);
 
-  const handleChange = (e) => {
-    setEmail(e.target.value);
-    if (emailError) setEmailError('');
-    if (generalError) setGeneralError('');
-    if (successMessage) setSuccessMessage('');
-  };
+  const isDark = theme === 'dark';
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setEmailError('');
-    setGeneralError('');
-    setSuccessMessage('');
-
-    if (!email || !/\S+@\S+\.\S+/.test(email)) {
-      setEmailError('Please enter a valid email address.');
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      // Feature not implemented yet
-      setGeneralError('Password reset is currently unavailable. Please contact support.');
-      toast.error('Password reset is currently unavailable.');
-    } catch (error) {
-      console.error('Forgot password error:', error);
-      setGeneralError('Failed to send password reset email. Please try again.');
-      toast.error('Failed to send password reset email.');
-    } finally {
-      setIsLoading(false);
-    }
+  const handleGoogleLogin = () => {
+    googleAuth();
   };
 
   return (
     <div className={`${backgroundClasses} flex-col`}>
       <div className={containerClasses}>
         <button
+          type="button"
           onClick={() => navigate('/login')}
           className={closeButtonClasses}
           aria-label="Close"
@@ -75,30 +42,51 @@ const ForgotPassword = () => {
           &times;
         </button>
         <h2 className={headingClasses}>Forgot Password</h2>
-        <form onSubmit={handleSubmit} className={formLayoutClasses}>
-          <div className={inputGroupClasses}>
-            <Label htmlFor="email" className={labelTextClasses}>Email</Label>
-            <Input
-              type="email"
-              id="email"
-              name="email"
-              value={email}
-              onChange={handleChange}
-              className={`${inputClasses} ${emailError ? 'border-red-500' : ''}`}
-              required
-            />
-            {emailError && <p className={errorMessageClasses}>{emailError}</p>}
-          </div>
-          {generalError && <p className={errorMessageClasses}>{generalError}</p>}
-          {successMessage && <p className="text-green-500 text-sm mt-1">{successMessage}</p>}
-          <Button type="submit" className={buttonClasses} disabled={isLoading}>
-            {isLoading ? 'Sending...' : 'Send Reset Link'}
+
+        <div
+          role="note"
+          className={`mb-6 rounded-xl border px-4 py-3.5 text-sm leading-relaxed ${
+            isDark
+              ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+              : 'border-amber-300 bg-amber-50 text-amber-900'
+          }`}
+        >
+          <p className="font-semibold mb-1">Password reset is disabled in this demo</p>
+          <p>
+            Self-service password reset has not been enabled yet in this sandboxed demo environment.
+            To access BidBazaar, please continue with Google Sign-In or create a new test account.
+          </p>
+        </div>
+
+        <div className="space-y-3">
+          <Button
+            type="button"
+            onClick={() => navigate('/register')}
+            className={buttonClasses}
+          >
+            Create a New Test Account
           </Button>
-        </form>
+
+          <div className={separatorContainerClasses}>
+            <div className={separatorLineClasses}></div>
+            <span className={`shrink mx-4 ${separatorTextClasses}`}>Or</span>
+            <div className={separatorLineClasses}></div>
+          </div>
+
+          <Button
+            type="button"
+            onClick={handleGoogleLogin}
+            className={googleButtonClasses}
+          >
+            <img src="/images/Google_PNG.png" alt="Google logo" className={googleLogoClasses} />
+            Continue with Google
+          </Button>
+        </div>
+
         <p className={paragraphClasses}>
           Remember your password?{' '}
           <button type="button" onClick={() => navigate('/login')} className={linkClasses}>
-            Login here
+            Back to Login
           </button>
         </p>
       </div>

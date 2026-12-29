@@ -219,7 +219,7 @@ const ListedItems = () => {
                   <span className={`${styles.statusBadge} ${getStatusBadgeClass(item.status)}`}>
                     {getStatusLabel(item.status)}
                   </span>
-                  <img src={item.image || item.images?.[0]?.url || item.images?.[0]?.thumbnailUrl || 'https://via.placeholder.com/400x300'} alt={item.title} className={styles.image} />
+                  <img src={item.image || item.images?.[0]?.url || item.images?.[0]?.thumbnailUrl || '/icon.png'} alt={item.title} className={styles.image} />
                 </div>
                 <div className={styles.content}>
                   <h3 className={styles.itemTitle}>{item.title}</h3>
@@ -344,7 +344,7 @@ const ListedItems = () => {
                     <span className={`${styles.statusBadge} ${getStatusBadgeClass(order.status)}`}>
                       {getStatusLabel(order.status)}
                     </span>
-                    <img src={order.itemDetails?.image || 'https://via.placeholder.com/400x300'} alt={order.itemDetails?.title} className={styles.image} />
+                    <img src={order.itemDetails?.image || '/icon.png'} alt={order.itemDetails?.title} className={styles.image} />
                   </div>
                   <div className={styles.content}>
                     <h3 className={styles.itemTitle}>{order.itemDetails?.title}</h3>
