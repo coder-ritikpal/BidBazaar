@@ -2,10 +2,25 @@ import config from "../config/config.js";
 import * as wishlistService from "../services/wishlist.service.js";
 import {
   toPublicError,
+  fetchWithColdStartRetry,
   forwardRequest,
   forwardPublicRequest,
   forwardMultipartRequest,
 } from "../utils/proxy.utils.js";
+
+const parseAuthResponse = async (authResponse) => {
+  if (typeof authResponse.text !== "function") {
+    return authResponse.json();
+  }
+  const rawBody = await authResponse.text();
+  try {
+    return rawBody ? JSON.parse(rawBody) : {};
+  } catch {
+    return {
+      message: `The Auth service returned a non-JSON response (status ${authResponse.status}).`,
+    };
+  }
+};
 
 // Re-exports for test suites or legacy imports
 export {
@@ -316,7 +331,7 @@ export const markPaymentFailedBFF = async (req, res) => {
 export const registerUserBFF = async (req, res) => {
   try {
     const url = new URL("/api/auth/register", config.AUTH_SERVICE_URL);
-    const authResponse = await fetch(url, {
+    const authResponse = await fetchWithColdStartRetry(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -325,7 +340,7 @@ export const registerUserBFF = async (req, res) => {
       body: JSON.stringify(req.body),
     });
 
-    const data = await authResponse.json();
+    const data = await parseAuthResponse(authResponse);
 
     if (!authResponse.ok) {
       const error = new Error(data.message || "Registration failed.");
@@ -344,7 +359,7 @@ export const registerUserBFF = async (req, res) => {
 export const loginUserBFF = async (req, res) => {
   try {
     const url = new URL("/api/auth/login", config.AUTH_SERVICE_URL);
-    const authResponse = await fetch(url, {
+    const authResponse = await fetchWithColdStartRetry(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -353,7 +368,7 @@ export const loginUserBFF = async (req, res) => {
       body: JSON.stringify(req.body),
     });
 
-    const data = await authResponse.json();
+    const data = await parseAuthResponse(authResponse);
 
     if (!authResponse.ok) {
       const error = new Error(data.message || "Login failed.");
@@ -395,7 +410,7 @@ export const googleAuthCallbackBFF = async (req, res) => {
 export const exchangeGoogleCodeBFF = async (req, res) => {
   try {
     const url = new URL("/api/auth/google/exchange", config.AUTH_SERVICE_URL);
-    const authResponse = await fetch(url, {
+    const authResponse = await fetchWithColdStartRetry(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -404,7 +419,7 @@ export const exchangeGoogleCodeBFF = async (req, res) => {
       body: JSON.stringify(req.body),
     });
 
-    const data = await authResponse.json();
+    const data = await parseAuthResponse(authResponse);
 
     if (!authResponse.ok) {
       return res.status(authResponse.status).json(data);
